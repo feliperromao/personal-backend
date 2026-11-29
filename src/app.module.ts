@@ -11,6 +11,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { StudentsModule } from './students/students.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ReportsModule } from './reports/reports.module';
+import { BillingModule } from './billing/billing.module';
 
 @Module({
   imports: [
@@ -24,7 +25,8 @@ import { ReportsModule } from './reports/reports.module';
     TrainingProgressModule,
     JwtModule,
     SubscriptionsModule,
-    ReportsModule
+    ReportsModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [],

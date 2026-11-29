@@ -8,6 +8,7 @@ export class User {
   phone: string;
   personal_id?: string;
   subscription_id?: string;
+  pending_subscription_id?: string;
 }
 
 export class Student extends User {

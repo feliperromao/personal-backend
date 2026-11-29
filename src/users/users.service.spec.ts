@@ -206,7 +206,7 @@ describe('UsersService', () => {
       monthly_value_brl: 85
     });
     await service.listAllByPersonal("6719412f0024cd0c7a0bb59d")
-    await service.deleteUsers(user.id);
+    await service.deleteStudent(user.id, user.personal_id);
     const userDeleted = await service.findByEmail(user.email);
     expect(userDeleted).toBeNull();
   })

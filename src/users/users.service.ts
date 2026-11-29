@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { UserRepository } from '../@infra/repository/user/user.repository';
 import { StudentDto } from './dtos/student.dto';
 import EncryptPassword from '@src/@infra/encrypt/encrypt.interface';
@@ -10,6 +10,7 @@ import { StudentFactory } from './user.factory';
 import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/subscription.repository';
 import { Subscription } from '@src/subscriptions/subscription.entity';
 import SubscriptionFactory from '@src/subscriptions/subscription.factory';
+import { isCheckoutLocked } from './personal-checkout';
 
 @Injectable()
 export class UsersService {
@@ -72,23 +73,78 @@ export class UsersService {
     });
   }
 
-  async createPersonal(data: PersonalDto): Promise<User> {
-    await this.ensureSubscriptionExists(data.subscription_id);
+  async createPersonal(data: PersonalDto, assignedByAdmin = true): Promise<User> {
+    const plan = await this.getSelectedPlan(data.subscription_id);
+    const requiresPayment = plan.price_brl > 0;
     return await this.createUser({
       ...data,
-      type: USER_TYPE.PERSONAL
+      type: USER_TYPE.PERSONAL,
+      subscription_id: requiresPayment ? null : plan.id,
+      pending_subscription_id: requiresPayment ? plan.id : null,
+      initial_plan_assigned: assignedByAdmin && requiresPayment,
     });
   }
 
   async updateStudents(userData): Promise<User> {
-    userData.type = USER_TYPE.STUDENT;
-    return this.updateUser(userData)
+    const { id, ...data } = userData;
+    if (data.email) await this.checkEmailInUse(data.email, id);
+    if (data.password) data.password = await this.encrypt.encrypt(data.password);
+    const student = await this.repository.updateStudent(id, data.personal_id, data).catch(this.rethrowDuplicateEmail);
+    if (!student) throw new NotFoundException('Aluno não encontrado.');
+    return StudentFactory.create(student);
   }
 
-  async updatePersonal(userData): Promise<User> {
-    await this.ensureSubscriptionExists(userData.subscription_id);
-    userData.type = USER_TYPE.PERSONAL;
-    return this.updateUser(userData)
+  async updatePersonal({ id, subscription_id, ...data }: Omit<PersonalDto, 'password'> & { id: string; password?: string }): Promise<User> {
+    await this.checkEmailInUse(data.email, id);
+    if (data.password) data.password = await this.encrypt.encrypt(data.password);
+    return this.setPersonalPlan(id, subscription_id, data);
+  }
+
+  async selectPersonalPlan(id: string, subscriptionId: string): Promise<User> {
+    return this.setPersonalPlan(id, subscriptionId);
+  }
+
+  private async setPersonalPlan(id: string, subscriptionId: string, adminUpdate?: Partial<PersonalDto>): Promise<User> {
+    const personal = await this.repository.findById(id);
+    if (personal?.type !== USER_TYPE.PERSONAL) throw new NotFoundException('Personal não encontrado.');
+
+    const currentSelection = personal.pending_subscription_id ?? personal.subscription_id;
+    if (subscriptionId === currentSelection && !adminUpdate) return StudentFactory.create(personal);
+
+    let update = { ...adminUpdate } as Partial<PersonalDto> & {
+      pending_subscription_id?: string;
+      initial_plan_assigned?: boolean;
+      payment_checkout?: null;
+    };
+    if (subscriptionId !== currentSelection) {
+      if (!adminUpdate && personal.initial_plan_assigned) {
+        throw new ForbiddenException('O plano do primeiro acesso foi definido pela administração.');
+      }
+      if (isCheckoutLocked(personal.payment_checkout)) {
+        throw new ConflictException('Aguarde a confirmação, o cancelamento ou a expiração do checkout antes de trocar de plano.');
+      }
+      const plan = await this.getSelectedPlan(subscriptionId);
+      const requiresPayment = plan.price_brl > 0 && plan.id !== personal.subscription_id;
+      update = {
+        ...update,
+        subscription_id: requiresPayment ? personal.subscription_id ?? null : plan.id,
+        pending_subscription_id: requiresPayment ? plan.id : null,
+        initial_plan_assigned: Boolean(adminUpdate && requiresPayment && !personal.subscription_id),
+        payment_checkout: null,
+      };
+    }
+
+    const saved = await this.repository.updatePersonalIfUnchanged(personal, update).catch(this.rethrowDuplicateEmail);
+    if (!saved) throw new ConflictException('O plano foi atualizado. Recarregue a página e tente novamente.');
+    return StudentFactory.create(saved);
+  }
+
+  async deletePersonal(id: string): Promise<void> {
+    const personal = await this.repository.findById(id);
+    if (personal?.type !== USER_TYPE.PERSONAL) throw new NotFoundException('Personal não encontrado.');
+    if (isCheckoutLocked(personal.payment_checkout) || !(await this.repository.deletePersonalIfUnchanged(personal))) {
+      throw new ConflictException('Aguarde a conclusão do checkout antes de excluir o personal.');
+    }
   }
 
   async getSubscriptionLimits(personalId: string): Promise<Subscription> {
@@ -107,8 +163,8 @@ export class UsersService {
     return SubscriptionFactory.create(document);
   }
 
-  async deleteUsers(id: string): Promise<void> {
-    await this.repository.delete(id);
+  async deleteStudent(id: string, personalId: string): Promise<void> {
+    if (!(await this.repository.deleteStudent(id, personalId))) throw new NotFoundException('Aluno não encontrado.');
   }
 
   async changePassword(userId: string, password: string): Promise<boolean> {
@@ -118,37 +174,33 @@ export class UsersService {
   }
 
   private async createUser(data): Promise<User> {
-    const checkIfUserExists = await this.findByEmail(data.email);
-    if (checkIfUserExists) {
-      throw new BadRequestException("user already exists");
-    }
+    await this.checkEmailInUse(data.email);
     const userCrated = await this.repository.create({
       ...data,
       blocked: data.blocked ?? false,
       password: await this.encrypt.encrypt(data.password)
-    });
+    }).catch(this.rethrowDuplicateEmail);
     return StudentFactory.create(userCrated);
   }
 
-  private async ensureSubscriptionExists(subscriptionId: string): Promise<void> {
+  private async getSelectedPlan(subscriptionId: string): Promise<Subscription> {
     const subscription = await this.subscriptionRepository.findById(subscriptionId);
     if (!subscription) {
       throw new BadRequestException('Plano de assinatura inválido.');
     }
+    return SubscriptionFactory.create(subscription);
   }
 
-  private async updateUser(userData): Promise<User> {
-    const checkIfUserExists = await this.findByEmail(userData.email);
-    if (checkIfUserExists && userData.id != checkIfUserExists.id) {
-      throw new BadRequestException("user already exists");
+  private async checkEmailInUse(email: string, userId?: string): Promise<void> {
+    const existing = await this.findByEmail(email);
+    if (existing && existing.id !== userId) {
+      throw new BadRequestException('Este e-mail já está em uso.');
     }
-
-    if (userData.password) {
-      userData.password = await this.encrypt.encrypt(userData.password);
-    }
-    const { id } = userData;
-    delete userData.id;
-    const model = await this.repository.update(id, userData);
-    return StudentFactory.create(model);
   }
+
+  private rethrowDuplicateEmail(error: { code?: number }): never {
+    if (error.code === 11000) throw new BadRequestException('Este e-mail já está em uso.');
+    throw error;
+  }
+
 }

@@ -1,16 +1,21 @@
 import {
   CanActivate,
   ExecutionContext,
+  HttpException,
+  HttpStatus,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import { UsersService } from '@src/users/users.service';
+import { Reflector } from '@nestjs/core';
+import { USER_TYPE } from '@src/users/enum/user.type';
+import { ALLOW_PENDING_PAYMENT } from './allow-pending-payment.decorator';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  constructor(private jwtService: JwtService, private usersService: UsersService) {}
+  constructor(private jwtService: JwtService, private usersService: UsersService, private reflector: Reflector) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -20,6 +25,7 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
+    let userId: string;
     try {
       const payload = await this.jwtService.verifyAsync(
         token,
@@ -28,22 +34,21 @@ export class AuthGuard implements CanActivate {
         }
       );
 
-      const user = await this.usersService.findById(payload.sub);
-
-      if (!user || user.blocked) {
-        throw new UnauthorizedException();
-      }
-
-      request['user'] = {
-        id: user.id,
-        name: user.name,
-        type: user.type,
-      }
-      request.headers['user_id'] = user.id
+      userId = payload.sub;
     } catch {
       throw new UnauthorizedException();
     }
 
+    const user = await this.usersService.findById(userId);
+    if (!user || user.blocked) throw new UnauthorizedException();
+
+    const allowPending = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PAYMENT, [context.getHandler(), context.getClass()]);
+    if (!allowPending && user.type === USER_TYPE.PERSONAL && user.pending_subscription_id && !user.subscription_id) {
+      throw new HttpException('Ative seu plano para acessar o aplicativo.', HttpStatus.PAYMENT_REQUIRED);
+    }
+
+    request['user'] = { id: user.id, name: user.name, type: user.type };
+    request.headers['user_id'] = user.id;
     return true;
   }
 

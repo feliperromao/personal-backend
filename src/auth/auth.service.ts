@@ -3,6 +3,8 @@ import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
 import EncryptPassword from '@src/@infra/encrypt/encrypt.interface';
+import { User } from '@src/users/user.entity';
+import { RegisterPersonalDto } from './dtos/register-personal.dto';
 
 @Injectable()
 export class AuthService {
@@ -26,6 +28,20 @@ export class AuthService {
     if (!compared){
       throw new UnauthorizedException("invalid credentials");
     }
+    return this.createSession(user);
+  }
+
+  async registerPersonal(data: RegisterPersonalDto) {
+    if (Buffer.byteLength(data.password, 'utf8') > 72) {
+      throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
+    }
+    const name = data.name.trim();
+    if (name.length < 5) throw new BadRequestException('Informe seu nome completo.');
+    const user = await this.usersService.createPersonal({ ...data, name }, false);
+    return this.createSession(user);
+  }
+
+  private createSession(user: User) {
     const payload = { email: user.email, sub: user.id };
     return {
       access_token: this.jwtService.sign(payload),

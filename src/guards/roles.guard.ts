@@ -1,11 +1,10 @@
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLES_KEY } from './roles.decorator';
-import { UsersService } from '@src/users/users.service';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector, private usersService: UsersService) {}
+  constructor(private reflector: Reflector) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const requiredRoles = this.reflector.getAllAndOverride<string[]>(ROLES_KEY, [
@@ -25,8 +24,6 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    const userData = await this.usersService.findById(user.id);
-
-    return requiredRoles.some((role) => userData.type === role);
+    return requiredRoles.includes(user.type);
   }
 }

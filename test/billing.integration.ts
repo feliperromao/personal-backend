@@ -1,0 +1,295 @@
+import { strict as assert } from 'node:assert';
+import { test } from 'node:test';
+import { getModelToken } from '@nestjs/mongoose';
+import { NestFactory } from '@nestjs/core';
+import { MongoMemoryServer } from 'mongodb-memory-server';
+import { Model, Types } from 'mongoose';
+import request = require('supertest');
+import Bcrypt from '../src/@infra/encrypt/bcrypt';
+import { User } from '../src/@infra/models/user/mongoose/user.model';
+import { USER_TYPE } from '../src/users/enum/user.type';
+
+test('cadastro, checkout Asaas e ativação do personal', async (t) => {
+  const mongo = await MongoMemoryServer.create();
+  t.after(() => mongo.stop());
+  const webhookToken = 'sandbox-webhook-token-for-integration';
+  Object.assign(process.env, {
+    MONGODB_URI: mongo.getUri(),
+    MONGODB_NAME: 'billing-integration',
+    APP_KEY: 'integration-jwt-key',
+    PAYMENT_PROVIDER: 'asaas',
+    ASAAS_ENVIRONMENT: 'sandbox',
+    ASAAS_API_KEY: 'integration-asaas-api-key',
+    ASAAS_WEBHOOK_TOKEN: webhookToken,
+    FRONTEND_APP_URL: 'http://localhost:5174',
+    PAYMENT_RETURN_URL: 'https://api-test.example.com/billing/return',
+  });
+
+  const attempts: Array<{ id: string; reference: string; value: number }> = [];
+  const canceled: string[] = [];
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async (input: string, init: RequestInit) => {
+      assert.equal(init.method, 'POST');
+      assert.equal(
+        new Headers(init.headers).get('access_token'),
+        process.env.ASAAS_API_KEY,
+      );
+      const url = new URL(input);
+      assert.equal(url.hostname, 'api-sandbox.asaas.com');
+      if (url.pathname.endsWith('/cancel')) {
+        canceled.push(url.pathname.split('/')[3]);
+        return Response.json({});
+      }
+
+      assert.equal(url.pathname, '/v3/checkouts');
+      const payload = JSON.parse(String(init.body));
+      const id = `checkout-${attempts.length + 1}`;
+      attempts.push({
+        id,
+        reference: payload.externalReference,
+        value: payload.items[0].value,
+      });
+      assert.deepEqual(payload.billingTypes, ['PIX', 'CREDIT_CARD']);
+      assert.deepEqual(payload.chargeTypes, ['DETACHED']);
+      const successUrl = new URL(payload.callback.successUrl);
+      assert.equal(successUrl.origin, 'https://api-test.example.com');
+      assert.equal(successUrl.pathname, '/billing/return');
+      assert.equal(
+        successUrl.searchParams.get('ref'),
+        payload.externalReference,
+      );
+      return Response.json({ id }, { status: 200 });
+    },
+  );
+
+  const { AppModule } = await import('../src/app.module');
+  const app = await NestFactory.create(AppModule, {
+    logger: false,
+    abortOnError: false,
+  });
+  t.after(() => app.close());
+  await app.init();
+  const api = request(app.getHttpServer());
+  await api
+    .get(
+      '/billing/return?checkout=retorno&ref=checkout-1&next=https://example.org',
+    )
+    .expect(302)
+    .expect(
+      'Location',
+      'http://localhost:5174/assinatura?checkout=retorno&ref=checkout-1',
+    )
+    .expect('Cache-Control', 'no-store');
+  const users = app.get<Model<User>>(getModelToken(User.name));
+  const credentials = {
+    email: 'admin@example.com',
+    password: 'password-admin',
+  };
+  await users.create({
+    _id: new Types.ObjectId(),
+    name: 'Admin de teste',
+    ...credentials,
+    password: await new Bcrypt().encrypt(credentials.password),
+    phone: '85999999999',
+    blocked: false,
+    type: USER_TYPE.ADMIN,
+  });
+  const { body: admin } = await api
+    .post('/auth/login')
+    .send(credentials)
+    .expect(200);
+  const createPlan = async (name: string, price_brl: number) => {
+    const { body } = await api
+      .post('/subscriptions')
+      .auth(admin.access_token, { type: 'bearer' })
+      .send({
+        name,
+        price_brl,
+        max_students: 2,
+        max_exercises: 10,
+        max_training: 5,
+      })
+      .expect(201);
+    return body.id as string;
+  };
+  const [free, paid, higher] = [
+    await createPlan('Gratuito', 0),
+    await createPlan('Base', 29.9),
+    await createPlan('Pro', 59.9),
+  ];
+  const account = (email: string, subscription_id: string) => ({
+    name: 'Personal de teste',
+    email,
+    password: 'password-test',
+    phone: '85999999999',
+    subscription_id,
+  });
+  const register = (email: string, plan: string) =>
+    api.post('/auth/register-personal').send(account(email, plan));
+  const checkout = (token: string, subscription_id: string) =>
+    api
+      .post('/billing/checkout')
+      .auth(token, { type: 'bearer' })
+      .send({ subscription_id });
+  const status = (token: string) =>
+    api.get('/billing/me').auth(token, { type: 'bearer' });
+  const select = (token: string, subscription_id: string) =>
+    api
+      .put('/billing/plan')
+      .auth(token, { type: 'bearer' })
+      .send({ subscription_id });
+  const students = (token: string) =>
+    api.get('/students').auth(token, { type: 'bearer' });
+  const event = (kind: string, id: string, token = webhookToken) =>
+    api
+      .post('/billing/webhooks/asaas')
+      .set('asaas-access-token', token)
+      .send({ event: kind, id: `evt-${kind}-${id}`, checkout: { id } });
+
+  await t.test(
+    'cadastro gratuito libera a conta e protege a unicidade do e-mail',
+    async () => {
+      const catalog = await api.get('/billing/plans').expect(200);
+      assert.deepEqual(
+        catalog.body.map((plan: { id: string }) => plan.id),
+        [free, paid, higher],
+      );
+      const email = 'free@example.com';
+      const responses = await Promise.all([
+        register(email, free),
+        register(email, free),
+      ]);
+      assert.deepEqual(
+        responses.map((response) => response.status).sort(),
+        [201, 400],
+      );
+      const active = responses.find((response) => response.status === 201).body;
+      assert.equal(active.user.subscription_id, free);
+      assert.equal(active.user.password, undefined);
+      await students(active.access_token).expect(200);
+      assert.equal(attempts.length, 0);
+    },
+  );
+
+  await t.test(
+    'checkout pode ser retomado e só um webhook válido libera o plano',
+    async () => {
+      const { body: personal } = await register(
+        'paid@example.com',
+        paid,
+      ).expect(201);
+      const token = personal.access_token;
+      assert.equal(personal.user.subscription_id, null);
+      assert.equal(personal.user.pending_subscription_id, paid);
+      await students(token).expect(402);
+      await checkout(token, higher).expect(409);
+      const starts = await Promise.all([
+        checkout(token, paid),
+        checkout(token, paid),
+      ]);
+      assert.ok(
+        starts.every((response) => [200, 409].includes(response.status)),
+      );
+      assert.equal(attempts.length, 1);
+      const first = attempts[0];
+      assert.equal(first.value, 29.9);
+      await checkout(token, paid).expect(200, {
+        url: `https://sandbox.asaas.com/checkoutSession/show?id=${first.id}`,
+      });
+      assert.equal(attempts.length, 1);
+
+      await event('CHECKOUT_PAID', first.id, 'wrong-token').expect(401);
+      await event('CHECKOUT_PAID', 'unrelated').expect(200);
+      await students(token).expect(402);
+      await Promise.all([
+        event('CHECKOUT_PAID', first.id).expect(200),
+        event('CHECKOUT_PAID', first.id).expect(200),
+      ]);
+      await students(token).expect(200);
+      const activated = await status(token).expect(200);
+      assert.equal(activated.body.active_plan_id, paid);
+      assert.equal(activated.body.checkout_reference, first.reference);
+      assert.equal(activated.body.checkout_state, 'paid');
+
+      await select(token, higher).expect(200);
+      assert.equal((await status(token).expect(200)).body.active_plan_id, paid);
+      await students(token).expect(200);
+      await checkout(token, higher).expect(200);
+      const second = attempts[1];
+      await event('CHECKOUT_EXPIRED', second.id).expect(200);
+      assert.equal(
+        (await status(token).expect(200)).body.checkout_state,
+        'expired',
+      );
+      await checkout(token, higher).expect(200);
+      const third = attempts[2];
+      await api
+        .post('/billing/checkout/cancel')
+        .auth(token, { type: 'bearer' })
+        .expect(200);
+      assert.deepEqual(canceled, [third.id]);
+      await event('CHECKOUT_CANCELED', third.id).expect(200);
+      assert.equal(
+        (await status(token).expect(200)).body.checkout_state,
+        'canceled',
+      );
+      await checkout(token, higher).expect(200);
+      await event('CHECKOUT_PAID', first.id).expect(200);
+      assert.equal((await status(token).expect(200)).body.active_plan_id, paid);
+      await event('CHECKOUT_PAID', attempts[3].id).expect(200);
+      assert.equal(
+        (await status(token).expect(200)).body.active_plan_id,
+        higher,
+      );
+      await select(token, free).expect(200);
+      assert.equal((await status(token).expect(200)).body.active_plan_id, free);
+    },
+  );
+
+  await t.test(
+    'plano do admin aparece no primeiro acesso e a confirmação preserva bloqueios administrativos',
+    async () => {
+      const data = account('admin-created@example.com', higher);
+      const { body: created } = await api
+        .post('/personals')
+        .auth(admin.access_token, { type: 'bearer' })
+        .send(data)
+        .expect(201);
+      const { body: personal } = await api
+        .post('/auth/login')
+        .send({ email: data.email, password: data.password })
+        .expect(200);
+      assert.equal(personal.user.pending_subscription_id, higher);
+      assert.equal(
+        (await status(personal.access_token).expect(200)).body.can_change_plan,
+        false,
+      );
+      await select(personal.access_token, free).expect(403);
+      await checkout(personal.access_token, higher).expect(200);
+      await api
+        .delete(`/personals/${created.data.id}`)
+        .auth(admin.access_token, { type: 'bearer' })
+        .expect(409);
+      await api
+        .delete(`/subscriptions/${higher}`)
+        .auth(admin.access_token, { type: 'bearer' })
+        .expect(409);
+      await api
+        .put(`/personals/${created.data.id}`)
+        .auth(admin.access_token, { type: 'bearer' })
+        .send({ ...data, blocked: true })
+        .expect(200);
+      await event('CHECKOUT_PAID', attempts.at(-1).id).expect(200);
+      await students(personal.access_token).expect(401);
+      const { body: unblocked } = await api
+        .put(`/personals/${created.data.id}`)
+        .auth(admin.access_token, { type: 'bearer' })
+        .send({ ...data, blocked: false })
+        .expect(200);
+      assert.equal(unblocked.subscription_id, higher);
+      await students(personal.access_token).expect(200);
+    },
+  );
+});

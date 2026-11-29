@@ -16,7 +16,7 @@ export class CreateSubscriptionInput {
   @Min(1)
   max_training: number;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   price_brl: number;
 }

@@ -1,5 +1,6 @@
 import { Student } from "@src/users/user.entity";
 import { User as UserMongoModel } from "@src/@infra/models/user/mongoose/user.model";
+import { USER_TYPE } from './enum/user.type';
 
 export class StudentFactory {
   static create(model: UserMongoModel): Student {
@@ -12,6 +13,7 @@ export class StudentFactory {
       type: model.type,
       personal_id: model.personal_id ?? null,
       subscription_id: model.subscription_id ?? null,
+      ...(model.type === USER_TYPE.PERSONAL && { pending_subscription_id: model.pending_subscription_id ?? null }),
       birthdate: model.birthdate,
       height: model.height,
       phone: model.phone,

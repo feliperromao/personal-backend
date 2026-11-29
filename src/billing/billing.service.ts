@@ -1,0 +1,221 @@
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { UserRepository } from '@src/@infra/repository/user/user.repository';
+import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/subscription.repository';
+import { USER_TYPE } from '@src/users/enum/user.type';
+import {
+  isCheckoutLocked,
+  PersonalCheckout,
+} from '@src/users/personal-checkout';
+import { UsersService } from '@src/users/users.service';
+import SubscriptionFactory from '@src/subscriptions/subscription.factory';
+import { PaymentProvider } from './payment-provider';
+
+@Injectable()
+export class BillingService {
+  constructor(
+    private readonly users: UserRepository,
+    private readonly plans: SubscriptionRepository,
+    private readonly usersService: UsersService,
+    private readonly provider: PaymentProvider,
+  ) {}
+
+  async listPlans() {
+    const plans = await this.plans.findAll();
+    return plans
+      .map(SubscriptionFactory.create)
+      .sort(
+        (a, b) =>
+          a.price_brl - b.price_brl || a.name.localeCompare(b.name, 'pt-BR'),
+      );
+  }
+
+  async getStatus(id: string) {
+    const personal = await this.getPersonal(id);
+    const checkout = personal.payment_checkout;
+    const pendingPlan = personal.pending_subscription_id ?? null;
+    const checkoutState =
+      checkout && (checkout.state !== 'creating' || isCheckoutLocked(checkout))
+        ? checkout.state
+        : null;
+    return {
+      active_plan_id: personal.subscription_id ?? null,
+      pending_plan_id: pendingPlan,
+      can_change_plan:
+        !personal.initial_plan_assigned && !isCheckoutLocked(checkout),
+      checkout_state: checkoutState,
+      checkout_reference: checkoutState ? checkout.reference : null,
+      checkout_value:
+        pendingPlan && checkout?.state === 'open' ? checkout.value : null,
+    };
+  }
+
+  async selectPlan(id: string, planId: string) {
+    await this.usersService.selectPersonalPlan(id, planId);
+    return this.getStatus(id);
+  }
+
+  async startCheckout(
+    id: string,
+    planId: string,
+  ): Promise<{ url: string | null }> {
+    const personal = await this.getPersonal(id);
+    if (
+      !personal.pending_subscription_id &&
+      personal.subscription_id === planId
+    )
+      return { url: null };
+    if (personal.pending_subscription_id !== planId)
+      throw new ConflictException(
+        'O plano mudou. Recarregue a página e tente novamente.',
+      );
+
+    const current = personal.payment_checkout;
+    if (current?.state === 'open') {
+      this.ensureProvider(current);
+      return { url: current.url };
+    }
+    if (isCheckoutLocked(current))
+      throw new ConflictException(
+        'O checkout está sendo preparado. Tente novamente em instantes.',
+      );
+
+    const plan = await this.plans.findById(personal.pending_subscription_id);
+    if (!plan)
+      throw new NotFoundException('Plano de assinatura não encontrado.');
+    const value = Math.round(plan.price_brl * 100) / 100;
+    if (value === 0) {
+      const saved = await this.users.updatePersonalIfUnchanged(personal, {
+        subscription_id: personal.pending_subscription_id,
+        pending_subscription_id: null,
+        initial_plan_assigned: false,
+        payment_checkout: null,
+      });
+      if (!saved)
+        throw new ConflictException(
+          'O plano mudou. Recarregue a página e tente novamente.',
+        );
+      return { url: null };
+    }
+
+    const checkout: PersonalCheckout = {
+      reference: `${personal.id}-${randomUUID()}`,
+      provider: this.provider.scope,
+      state: 'creating',
+      value,
+      reservedUntil: new Date(Date.now() + 45_000),
+    };
+    const reserved = await this.users.updatePersonalIfUnchanged(personal, {
+      payment_checkout: checkout,
+    });
+    if (!reserved)
+      throw new ConflictException(
+        'O plano mudou. Recarregue a página e tente novamente.',
+      );
+
+    let hosted;
+    try {
+      hosted = await this.provider.createCheckout({
+        reference: checkout.reference,
+        description: plan.name,
+        value,
+      });
+    } catch (error) {
+      await this.users.updatePersonalIfUnchanged(reserved, {
+        payment_checkout: null,
+      });
+      throw error;
+    }
+
+    const saved = await this.users.updatePersonalIfUnchanged(reserved, {
+      payment_checkout: {
+        ...checkout,
+        state: 'open',
+        providerId: hosted.id,
+        url: hosted.url,
+      },
+    });
+    if (!saved)
+      throw new ConflictException(
+        'O plano mudou. Recarregue a página e tente novamente.',
+      );
+    return { url: hosted.url };
+  }
+
+  async cancelCheckout(id: string) {
+    const personal = await this.getPersonal(id);
+    const checkout = personal.payment_checkout;
+    if (checkout?.state === 'open') {
+      this.ensureProvider(checkout);
+      await this.provider.cancelCheckout(checkout.providerId);
+    }
+    return this.getStatus(id);
+  }
+
+  async processWebhook(
+    provider: string,
+    headers: Record<string, unknown>,
+    body: unknown,
+  ): Promise<void> {
+    if (provider !== this.provider.name) throw new NotFoundException();
+    const event = this.provider.readNotification(headers, body);
+    if (!event) return;
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const personal = await this.users.findPersonalByCheckout(
+        this.provider.scope,
+        event.checkoutId,
+      );
+      const checkout = personal?.toObject().payment_checkout;
+      if (
+        !personal?.pending_subscription_id ||
+        !checkout ||
+        checkout.eventId === event.id
+      )
+        return;
+      const payment_checkout = {
+        ...checkout,
+        state: event.state,
+        eventId: event.id,
+      };
+      if (event.state !== 'paid') {
+        if (checkout.state === 'open')
+          await this.users.updatePersonalIfUnchanged(personal, {
+            payment_checkout,
+          });
+        return;
+      }
+      const saved = await this.users.updatePersonalIfUnchanged(personal, {
+        subscription_id: personal.pending_subscription_id,
+        pending_subscription_id: null,
+        initial_plan_assigned: false,
+        payment_checkout,
+      });
+      if (saved) return;
+    }
+    throw new ConflictException(
+      'O checkout foi atualizado durante a confirmação.',
+    );
+  }
+
+  private async getPersonal(id: string) {
+    const personal = await this.users.findById(id);
+    if (personal?.type !== USER_TYPE.PERSONAL)
+      throw new NotFoundException('Personal não encontrado.');
+    if (personal.blocked) throw new ForbiddenException('Acesso bloqueado.');
+    return personal;
+  }
+
+  private ensureProvider(checkout: PersonalCheckout): void {
+    if (checkout.provider !== this.provider.scope) {
+      throw new ConflictException(
+        'Este checkout pertence a outro ambiente de pagamento.',
+      );
+    }
+  }
+}

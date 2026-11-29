@@ -59,7 +59,7 @@ export class StudentsController {
 
   @Delete("/:id")
   @HttpCode(204)
-  async deleteStudent(@Param('id') id: string) {
-    return await this.usersService.deleteUsers(id)
+  async deleteStudent(@Headers('user_id') personalId: string, @Param('id') id: string) {
+    return this.usersService.deleteStudent(id, personalId);
   }
 }

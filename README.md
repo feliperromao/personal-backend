@@ -19,6 +19,27 @@ Em desenvolvimento local, as variáveis antigas `MONGODB_HOST`,
 `MONGODB_PORT`, `MONGODB_USER` e `MONGODB_PWD` continuam compatíveis com o
 Docker Compose.
 
+## Checkout e ativação de personals
+
+O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin e libera automaticamente planos com preço zero. Um plano pago fica pendente até o recebimento do webhook da Asaas. Se o personal já tiver um plano ativo, a troca para outro plano pago só muda os limites depois da confirmação. O plano pago escolhido pelo admin para o primeiro acesso aparece na tela de ativação ao entrar. O checkout faz uma cobrança avulsa por Pix ou cartão.
+
+### Testar localmente com Sandbox
+
+1. Configure o `.env` a partir de `.env.example`. Use `PAYMENT_PROVIDER=asaas`, `ASAAS_ENVIRONMENT=sandbox`, a chave da sua conta Sandbox em `ASAAS_API_KEY` e um token de 32 a 255 caracteres em `ASAAS_WEBHOOK_TOKEN`. No Docker Compose, mantenha a chave entre aspas simples para que o `$` seja preservado. Depois de editar o `.env`, recrie o container da API com `docker compose up -d --no-deps --force-recreate personal_app` para carregar os novos valores.
+2. Ajuste `FRONTEND_APP_URL` para a origem do frontend local. Defina `PAYMENT_RETURN_URL=https://<endereço-da-api>/billing/return` com o mesmo túnel HTTPS usado pelo webhook. A rota pública recebe o navegador da Asaas e redireciona para `/assinatura` no frontend local. O acesso ao plano é confirmado pelo webhook.
+3. Exponha a API local por um túnel HTTPS. No painel Sandbox da Asaas, cadastre `https://<endereço-da-api>/billing/webhooks/asaas` usando o valor de `ASAAS_WEBHOOK_TOKEN` como token de autenticação. Selecione `CHECKOUT_PAID`, `CHECKOUT_CANCELED` e `CHECKOUT_EXPIRED` e use entrega sequencial.
+4. No admin, cadastre ao menos um plano com preço zero e um com preço positivo. Abra `/cadastro`, escolha o plano pago e conclua o checkout com os dados de teste da Asaas. Confira o webhook no painel e a liberação na tela de assinatura. Repita com o plano gratuito e com uma troca em **Perfil → Gerenciar plano**.
+
+[Ambiente Sandbox](https://docs.asaas.com/docs/sandbox) · [Cartões de teste](https://docs.asaas.com/docs/testando-pagamento-com-cart%C3%A3o-de-cr%C3%A9dito) · [Eventos de checkout](https://docs.asaas.com/docs/eventos-para-checkout)
+
+`npm run test:billing` verifica o fluxo com MongoDB temporário e respostas simuladas da Asaas.
+
+### Produção
+
+Use `ASAAS_ENVIRONMENT=production`, credenciais da conta de produção e `FRONTEND_APP_URL` HTTPS. Configure os mesmos eventos na conta de produção, apontando para `/billing/webhooks/asaas` no domínio público da API. Mantenha bancos separados por ambiente. As chaves ficam exclusivamente no backend. Ao atualizar um banco existente, confira que os e-mails são únicos para que o MongoDB possa criar o índice de cadastro.
+
+O contrato `PaymentProvider` em `src/billing/payment-provider.ts` define criação, cancelamento e leitura autenticada de webhooks. Para trocar de provedor, implemente o contrato e registre o adaptador no `BillingModule` com o nome correspondente em `PAYMENT_PROVIDER`.
+
 ## TODO
 - [x] Login
 - [x] Proteger rotas de criar usuarios aluno

@@ -1,41 +1,30 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
 import { User } from '../../models/user/mongoose/user.model';
 import { StudentDto } from '../../../users/dtos/student.dto';
 import { ObjectId } from 'mongodb';
-import { CACHE_MANAGER } from '@nestjs/cache-manager';
-import { Cache } from 'cache-manager';
 import { USER_TYPE } from '@src/users/enum/user.type';
+
+type UserUpdate = Partial<Pick<User, 'name' | 'email' | 'phone' | 'password' | 'blocked' |
+  'subscription_id' | 'pending_subscription_id' | 'initial_plan_assigned' | 'payment_checkout'>>;
 
 @Injectable()
 export class UserRepository {
 
-  constructor(
-    @InjectModel(User.name) private model: Model<User>,
-    @Inject(CACHE_MANAGER) private cacheManager: Cache
-  ) {}
+  constructor(@InjectModel(User.name) private model: Model<User>) {}
   
   async create(dto: StudentDto): Promise<User> {
+    await this.model.init();
     const userCreated = new this.model({
       _id: new ObjectId(),
       ...dto,
     });
-    const savedUser = await userCreated.save();
-    await this.cacheManager.del(`user-${savedUser.email}`);
-    return savedUser;
+    return userCreated.save();
   }
 
   async findByEmail(email: string): Promise<User> {
-    const CACHE_KEY = `user-${email}`;
-    const value = await this.cacheManager.get(CACHE_KEY);
-    if (value) {
-      const cachedUser = JSON.parse(value.toString());
-      if (cachedUser) return { ...cachedUser } as User;
-    };
-    const user = await this.model.findOne({ email: email }).exec();
-    if (user) await this.cacheManager.set(CACHE_KEY, JSON.stringify(user));
-    return user;
+    return this.model.findOne({ email }).exec();
   }
 
   async findAll(): Promise<User[]> {
@@ -58,7 +47,7 @@ export class UserRepository {
   async countPersonalsBySubscription(subscription_id: string): Promise<number> {
     return await this.model.countDocuments({
       type: USER_TYPE.PERSONAL,
-      subscription_id,
+      $or: [{ subscription_id }, { pending_subscription_id: subscription_id }],
     }).exec();
   }
 
@@ -81,14 +70,8 @@ export class UserRepository {
   }
 
   async findById(id: string): Promise<User> {
-    const CACHE_KEY = `user-${id}`;
-    const value = await this.cacheManager.get(CACHE_KEY);
-    if (value) {
-      return {...JSON.parse(value.toString()) } as User
-    };
-    const user = await this.model.findOne({_id: new mongoose.Types.ObjectId(id)}).exec();
-    await this.cacheManager.set(CACHE_KEY, JSON.stringify(user));
-    return user;
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    return this.model.findById(new mongoose.Types.ObjectId(id)).exec();
   }
 
   async clear(): Promise<void> {
@@ -99,42 +82,50 @@ export class UserRepository {
     await this.model.insertMany(user)
   }
 
-  async update(id: string, data: User): Promise<User> {
-    const objectId = new mongoose.Types.ObjectId(id);
-    const currentUser = await this.model.findById(objectId).exec();
-    await this.model.findByIdAndUpdate(objectId, data);
-    await Promise.all([
-      this.cacheManager.del(`user-${id}`),
-      currentUser?.email ? this.cacheManager.del(`user-${currentUser.email}`) : Promise.resolve(),
-      data.email ? this.cacheManager.del(`user-${data.email}`) : Promise.resolve(),
-    ]);
-    return await this.model.findById(objectId);
+  async updateStudent(id: string, personalId: string, data: User): Promise<User | null> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    return this.model.findOneAndUpdate({
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+    }, data, { new: true }).exec();
+  }
+
+  findPersonalByCheckout(provider: string, providerId: string): Promise<User | null> {
+    return this.model.findOne({
+      type: USER_TYPE.PERSONAL,
+      'payment_checkout.provider': provider,
+      'payment_checkout.providerId': providerId,
+    }).exec();
+  }
+
+  updatePersonalIfUnchanged(personal: User, update: UserUpdate): Promise<User | null> {
+    return this.model.findOneAndUpdate(this.personalBillingFilter(personal), { $set: update }, { new: true }).exec();
+  }
+
+  async deletePersonalIfUnchanged(personal: User): Promise<boolean> {
+    const result = await this.model.deleteOne(this.personalBillingFilter(personal)).exec();
+    return result.deletedCount === 1;
+  }
+
+  private personalBillingFilter(personal: User) {
+    return {
+      _id: personal._id,
+      type: USER_TYPE.PERSONAL,
+      subscription_id: personal.subscription_id ?? null,
+      pending_subscription_id: personal.pending_subscription_id ?? null,
+      'payment_checkout.reference': personal.payment_checkout?.reference ?? null,
+      'payment_checkout.state': personal.payment_checkout?.state ?? null,
+    };
   }
 
   async updatePassword(id: string, encryptedPassword: string): Promise<User | null> {
-    const user = await this.model.findByIdAndUpdate(
-      new mongoose.Types.ObjectId(id),
-      { password: encryptedPassword },
-      { new: true },
-    ).exec();
-
-    if (user) {
-      await Promise.all([
-        this.cacheManager.del(`user-${user.id}`),
-        this.cacheManager.del(`user-${user.email}`),
-      ]);
-    }
-
-    return user;
+    return this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), { password: encryptedPassword }, { new: true }).exec();
   }
 
-  async delete(id: string): Promise<void> {
-    const objectId = new mongoose.Types.ObjectId(id);
-    const user = await this.model.findById(objectId).exec();
-    await Promise.all([
-      this.cacheManager.del(`user-${id}`),
-      user?.email ? this.cacheManager.del(`user-${user.email}`) : Promise.resolve(),
-    ]);
-    await this.model.findByIdAndDelete(objectId).exec();
+  async deleteStudent(id: string, personalId: string): Promise<boolean> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
+    const result = await this.model.deleteOne({
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+    }).exec();
+    return result.deletedCount === 1;
   }
 }
