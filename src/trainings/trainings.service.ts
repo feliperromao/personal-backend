@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import Training from './training.entity';
 import CreateTrainingInput from './dtos/create-training.dto';
+import { CopyTrainingDto } from './dtos/copy-training.dto';
 import TrainingsRepository from '@src/@infra/repository/trainings/training.repository';
 import TrainingFactory from './training.factory';
 import UpdateTrainingInput from './dtos/update-training.dto';
@@ -61,6 +62,37 @@ export class TrainingsService {
     }
     const created = await this.repository.create(this.normalizeStudent(data));
     return TrainingFactory.create(created)
+  }
+
+  async copy(id: string, personalId: string, options: CopyTrainingDto = {}): Promise<Training> {
+    const document = await this.repository.findById(id);
+    if (!document) {
+      throw new NotFoundException('Treino original não encontrado.');
+    }
+    if (document.personal_id !== personalId) {
+      throw new ForbiddenException('Este treino pertence a outro personal.');
+    }
+    const original = TrainingFactory.create(document);
+    const studentId = options.student_id;
+    if (studentId) {
+      const student = await this.usersService.findById(studentId);
+      if (student?.type !== USER_TYPE.STUDENT || student.personal_id !== personalId) {
+        throw new BadRequestException('Selecione um aluno da sua lista.');
+      }
+      if (student.id === original.student_id) {
+        throw new BadRequestException('Selecione outro aluno ou deixe a cópia sem aluno.');
+      }
+    }
+
+    return this.create({
+      name: `${original.name} (cópia)`,
+      description: original.description,
+      personal_id: personalId,
+      student_id: studentId,
+      show_to_student: options.show_to_student === true,
+      exercises: original.exercises,
+      exercise_groups: original.exercise_groups,
+    });
   }
 
   async update(data: UpdateTrainingInput): Promise<Training>{

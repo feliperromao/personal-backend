@@ -6,6 +6,7 @@ import { TrainingsService } from '@src/trainings/trainings.service';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import HttpLinks from '@src/@shared/http-controls/http-links';
 import SearchQueryDto from '@src/@shared/pagination/search-query.dto';
+import { CopyTrainingDto, CopyTrainingParams } from './dtos/copy-training.dto';
 import { CreateTrainingDto } from './dtos/create-trainig.dto';
 
 @Controller('trainings')
@@ -31,6 +32,19 @@ export class TrainingsController {
       data,
       _links: HttpLinks.create('trainings', data.id)
     }
+  }
+
+  @Post('/:id/copy')
+  async copyTraining(
+    @Headers('user_id') personalId: string,
+    @Param() { id }: CopyTrainingParams,
+    @Body() body: CopyTrainingDto,
+  ) {
+    const data = await this.service.copy(id, personalId, body);
+    return {
+      data,
+      _links: HttpLinks.create('trainings', data.id),
+    };
   }
 
   @Put('/:id')

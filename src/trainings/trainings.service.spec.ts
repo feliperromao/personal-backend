@@ -8,6 +8,7 @@ import TrainingsRepository from '@src/@infra/repository/trainings/training.repos
 import CreateTrainingInput from './dtos/create-training.dto';
 import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
 import { UsersService } from '@src/users/users.service';
+import { USER_TYPE } from '@src/users/enum/user.type';
 
 let mongod: MongoMemoryServer;
 let mongoConnection;
@@ -16,6 +17,7 @@ describe('TrainingsService', () => {
   let service: TrainingsService;
   let repository: TrainingsRepository;
   let model: Model<Training>;
+  let usersService: UsersService;
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
@@ -45,6 +47,7 @@ describe('TrainingsService', () => {
         {
           provide: UsersService,
           useValue: {
+            findById: jest.fn().mockResolvedValue(null),
             getSubscriptionLimits: jest.fn().mockResolvedValue({
               id: 'plan-1', name: 'Teste', max_students: 100,
               max_exercises: 100, max_training: 100, price_brl: 49.9,
@@ -57,6 +60,7 @@ describe('TrainingsService', () => {
     service = module.get<TrainingsService>(TrainingsService);
     repository = module.get<TrainingsRepository>(TrainingsRepository);
     model = module.get<Model<Training>>(getModelToken('Training'));
+    usersService = module.get(UsersService);
     await model.deleteMany({});
   });
 
@@ -97,6 +101,62 @@ describe('TrainingsService', () => {
     expect(training.exercise_groups).toEqual([
       { id: 'group-1', exercise_ids: ['1', '2'], series: 3, rest: 75 },
     ]);
+  });
+
+  it('copies an independent workout with its exercise order and combinations and no student', async () => {
+    const input = getTrainingData();
+    input.exercise_groups = [{ id: 'group-1', exercise_ids: ['1', '2'], series: 3, rest: 75 }];
+    const original = await service.create(input);
+
+    const copy = await service.copy(original.id, original.personal_id, { show_to_student: true });
+
+    expect(copy).toEqual({
+      ...original,
+      id: expect.any(String),
+      name: 'Test (cópia)',
+      student_id: undefined,
+      show_to_student: false,
+    });
+    expect(copy.id).not.toBe(original.id);
+    await expect(service.getById(original.id)).resolves.toEqual(original);
+  });
+
+  it.each([false, true])('copies to another student with publication set to %s', async (published) => {
+    const original = await service.create(getTrainingData());
+    jest.mocked(usersService.findById).mockResolvedValueOnce({
+      id: 'destination', type: USER_TYPE.STUDENT, personal_id: original.personal_id,
+      name: 'Aluno', email: 'student@example.com', password: '', blocked: false, phone: '',
+    });
+
+    const options = { student_id: 'destination', ...(published ? { show_to_student: true } : {}) };
+    const copy = await service.copy(original.id, original.personal_id, options);
+
+    expect(copy).toMatchObject({ student_id: 'destination', show_to_student: published });
+    await expect(service.getAllByStudent('destination')).resolves.toEqual(published ? [copy] : []);
+  });
+
+  it('rejects copying a workout or assigning its copy outside the trainer account', async () => {
+    const original = await service.create(getTrainingData());
+    await expect(service.copy(original.id, 'OTHER')).rejects.toThrow('Este treino pertence a outro personal.');
+
+    jest.mocked(usersService.findById).mockResolvedValueOnce({
+      id: 'destination', type: USER_TYPE.STUDENT, personal_id: 'OTHER',
+      name: 'Aluno', email: 'student@example.com', password: '', blocked: false, phone: '',
+    });
+    await expect(service.copy(original.id, original.personal_id, { student_id: 'destination' }))
+      .rejects.toThrow('Selecione um aluno da sua lista.');
+    await expect(repository.countByPersonal(original.personal_id)).resolves.toBe(1);
+  });
+
+  it('counts copies toward the trainer’s plan limit', async () => {
+    const original = await service.create(getTrainingData());
+    jest.mocked(usersService.getSubscriptionLimits).mockResolvedValueOnce({
+      id: 'plan-1', name: 'Teste', max_students: 100,
+      max_exercises: 100, max_training: 1, price_brl: 49.9,
+    });
+
+    await expect(service.copy(original.id, original.personal_id)).rejects.toThrow('Limite de 1 treino');
+    await expect(repository.countByPersonal(original.personal_id)).resolves.toBe(1);
   });
 
   it("should reject groups that repeat or reference missing exercises", async () => {

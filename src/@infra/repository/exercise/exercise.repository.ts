@@ -2,14 +2,17 @@ import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import mongoose, { Model } from 'mongoose';
 import { ObjectId } from 'mongodb';
-import { Exercise } from "@src/@infra/models/exercise/mongoose/exercise.model";
+import { DEFAULT_EXERCISE_OWNER, Exercise } from "@src/@infra/models/exercise/mongoose/exercise.model";
 import { ExerciseDto } from "@src/exercises/dtos/exercise.dto";
+import { DefaultExerciseInput } from '@src/exercises/inputs/default-exercise.input';
+
+const defaultExerciseFilter = { personal_id: { $in: [DEFAULT_EXERCISE_OWNER, ''] } };
 
 @Injectable()
 export class ExerciseRepository {
   constructor(@InjectModel(Exercise.name) private model: Model<Exercise>) { }
 
-  async create(exerciseData: ExerciseDto): Promise<Exercise> {
+  async create(exerciseData: ExerciseDto | (DefaultExerciseInput & { personal_id: typeof DEFAULT_EXERCISE_OWNER })): Promise<Exercise> {
     const exerciseCreated = new this.model({
       _id: new ObjectId(),
       ...exerciseData,
@@ -18,12 +21,24 @@ export class ExerciseRepository {
   }
 
   async update(id: string, data: ExerciseDto): Promise<Exercise> {
-    await this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), data);
-    return await this.model.findById(new mongoose.Types.ObjectId(id));
+    if (!mongoose.isObjectIdOrHexString(id)) return null;
+    return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), personal_id: data.personal_id }, data, { new: true }).exec();
   }
 
-  async findById(id: string): Promise<Exercise> {
-    return await this.model.findById(new mongoose.Types.ObjectId(id));
+  async updateDefault(id: string, { name, type, instructions, video }: DefaultExerciseInput): Promise<Exercise> {
+    if (!mongoose.isObjectIdOrHexString(id)) return null;
+    return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }, {
+      $set: {
+        name, type, personal_id: DEFAULT_EXERCISE_OWNER,
+        ...(instructions ? { instructions } : {}),
+        ...(video ? { video } : {}),
+      },
+      $unset: {
+        rest: 1, series: 1,
+        ...(!instructions ? { instructions: 1 } : {}),
+        ...(!video ? { video: 1 } : {}),
+      },
+    }, { new: true }).exec();
   }
 
   async getAllByPersonal(personal_id: string, search: string, exercise_type: string = '', page: number, limit: number) {
@@ -50,14 +65,22 @@ export class ExerciseRepository {
   }
 
   async getDefaultExercises(): Promise<Exercise[]> {
-    return await this.model.find({ "personal_id": "" })
+    return this.model.find(defaultExerciseFilter).sort({ name: 1, _id: 1 }).collation({ locale: 'pt', strength: 2 }).exec();
   }
 
   async countByPersonal(personal_id: string): Promise<number> {
     return await this.model.countDocuments({ personal_id }).exec();
   }
 
-  async delete(id: string): Promise<void> {
-    await this.model.findByIdAndDelete(new mongoose.Types.ObjectId(id)).exec();
+  async delete(id: string, personalId: string): Promise<boolean> {
+    if (!mongoose.isObjectIdOrHexString(id)) return false;
+    const result = await this.model.deleteOne({ _id: new mongoose.Types.ObjectId(id), personal_id: personalId }).exec();
+    return result.deletedCount === 1;
+  }
+
+  async deleteDefault(id: string): Promise<boolean> {
+    if (!mongoose.isObjectIdOrHexString(id)) return false;
+    const result = await this.model.deleteOne({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }).exec();
+    return result.deletedCount === 1;
   }
 }

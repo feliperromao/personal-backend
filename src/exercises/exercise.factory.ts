@@ -2,14 +2,20 @@ import { Exercise as ExerciseMongoModel } from "@src/@infra/models/exercise/mong
 import { Exercise } from "@src/exercises/exercise.entity";
 
 export default class ExerciseFactory {
-  static create(model: ExerciseMongoModel): Exercise {
+  static createDefault(model: ExerciseMongoModel) {
     return {
       id: model._id.toString(),
       name: model.name,
       type: model.type,
-      personal_id: model.personal_id,
       instructions: model.instructions,
       video: model.video,
+    };
+  }
+
+  static create(model: ExerciseMongoModel): Exercise {
+    return {
+      ...this.createDefault(model),
+      personal_id: model.personal_id,
       rest: model.rest,
       series: model.series
     } as Exercise

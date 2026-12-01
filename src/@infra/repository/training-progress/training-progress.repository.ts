@@ -156,6 +156,7 @@ export default class TrainingProgressRepository {
 
     const executions = await this.model.find({
       finished_at: { $gte: start, $lt: end },
+      'completed_series.0': { $exists: true },
       $or: executorFilters,
     }).select({ finished_at: 1 }).sort({ finished_at: 1 }).exec();
 

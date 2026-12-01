@@ -52,7 +52,7 @@ export class ExercisesController {
   }
 
   @Delete('/:id')
-  async deleteExercise(@Param('id') id: string) {
-    return await this.service.delete(id)
+  async deleteExercise(@Param('id') id: string, @Headers('user_id') personalId: string) {
+    return await this.service.delete(id, personalId)
   }
 }

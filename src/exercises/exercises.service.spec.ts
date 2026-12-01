@@ -3,33 +3,21 @@ import { ExercisesService } from './exercises.service';
 import { ExerciseRepository } from '@src/@infra/repository/exercise/exercise.repository';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { Model, connect } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { Exercise, ExerciseSchema } from '@src/@infra/models/exercise/mongoose/exercise.model';
 import { EXERCISE_TYPE } from './enum/exercise.type';
 import { UsersService } from '@src/users/users.service';
 
-let mongod: MongoMemoryServer;
-let mongoConnection;
-let model: Model<Exercise>;
-
 describe('ExercisesService', () => {
+  let mongod: MongoMemoryServer;
+  let module: TestingModule;
+  let model: Model<Exercise>;
   let service: ExercisesService;
   let repository: ExerciseRepository;
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
-    const uri = mongod.getUri();
-  
-    mongoConnection = (await connect(uri, {}));
-  });
-
-  afterAll(async() => {
-    await mongoConnection.connection.close();
-    await mongod.stop();
-  })
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       imports: [
         MongooseModule.forRootAsync({
           useFactory: async () => ({
@@ -56,6 +44,15 @@ describe('ExercisesService', () => {
     service = module.get<ExercisesService>(ExercisesService);
     repository = module.get<ExerciseRepository>(ExerciseRepository);
     model = module.get<Model<Exercise>>(getModelToken('Exercise'));
+  });
+
+  beforeEach(async () => {
+    await model.deleteMany({});
+  });
+
+  afterAll(async () => {
+    await module?.close();
+    await mongod?.stop();
   });
 
   it('should be defined', () => {
@@ -154,8 +151,8 @@ describe('ExercisesService', () => {
       series: 3
     });
 
-    await service.delete(exercise1.id)
-    await service.delete(exercise2.id)
+    await service.delete(exercise1.id, exercise1.personal_id)
+    await service.delete(exercise2.id, exercise2.personal_id)
     const exercises = await service.getAllByPersonal("XXXXXXXXXXXXXXXXXX");
     expect(exercises.data.length).toBe(0);
   })
@@ -170,5 +167,35 @@ describe('ExercisesService', () => {
     });
 
     expect(exercise.instructions).toBeUndefined();
+  });
+
+  it('manages catalog entries independently of personal exercises and plan limits', async () => {
+    const catalog = await service.createDefault({ name: 'Agachamento', type: 'LEGS' });
+    const personalInput = { name: 'Agachamento livre', type: EXERCISE_TYPE.LEGS, personal_id: 'owner', series: 3, rest: 60 };
+    const personal = await service.create(personalInput);
+    expect(await service.getDefaultExercises()).toEqual([catalog]);
+    expect(await repository.countByPersonal('owner')).toBe(1);
+    expect(await model.findById(new Types.ObjectId(catalog.id)).lean()).not.toHaveProperty('series');
+
+    await expect(service.delete(catalog.id, 'owner')).rejects.toHaveProperty('status', 404);
+    await expect(service.update(catalog.id, { ...personalInput, name: 'Novo nome' })).rejects.toHaveProperty('status', 404);
+    await expect(service.deleteDefault(personal.id)).rejects.toHaveProperty('status', 404);
+    await expect(service.updateDefault(personal.id, { name: 'Novo nome', type: 'LEGS' })).rejects.toHaveProperty('status', 404);
+
+    await service.updateDefault(catalog.id, { name: 'Agachamento com halteres', type: 'LEGS', instructions: 'Mantenha os pés apoiados.' });
+    const updated = await service.updateDefault(catalog.id, { name: 'Agachamento com halteres', type: 'LEGS' });
+    expect(updated).toMatchObject({ id: catalog.id, name: 'Agachamento com halteres', instructions: undefined });
+    await service.deleteDefault(catalog.id);
+    expect(await service.getDefaultExercises()).toEqual([]);
+  });
+
+  it('includes and updates legacy catalog entries without retaining prescription values', async () => {
+    const id = new Types.ObjectId();
+    await model.collection.insertOne({ _id: id, name: 'Remada', type: 'BACK', personal_id: '', rest: 60, series: 4 });
+
+    expect(await service.getDefaultExercises()).toEqual([expect.objectContaining({ id: id.toString(), name: 'Remada' })]);
+    const updated = await service.updateDefault(id.toString(), { name: 'Remada sentada', type: 'BACK' });
+    expect(updated).not.toHaveProperty('rest');
+    expect(await model.findById(id).lean()).not.toHaveProperty('series');
   });
 });

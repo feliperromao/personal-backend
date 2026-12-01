@@ -1,6 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
+import { ExerciseCategory } from '@src/exercises/enum/exercise.type';
 import mongoose, { Document } from "mongoose";
+
+export const DEFAULT_EXERCISE_OWNER = 'TEMPLATE';
 
 @Schema()
 export class Exercise extends Document {
@@ -10,8 +12,8 @@ export class Exercise extends Document {
   @Prop({ required: true })
   name: string;
 
-  @Prop({ required: true })
-  type: EXERCISE_TYPE;
+  @Prop({ type: String, required: true })
+  type: ExerciseCategory;
 
   @Prop({ required: true })
   personal_id: string;
@@ -25,7 +27,7 @@ export class Exercise extends Document {
   @Prop({ required: false })
   rest: number;
 
-  @Prop({ required: true })
+  @Prop({ required(this: Exercise) { return this.personal_id !== DEFAULT_EXERCISE_OWNER; } })
   series: number;
 }
 

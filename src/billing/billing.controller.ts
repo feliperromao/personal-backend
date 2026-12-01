@@ -74,6 +74,7 @@ export class BillingPublicController {
   constructor(private readonly billing: BillingService) {}
 
   @Get('plans')
+  @Header('Cache-Control', 'no-store')
   listPlans() {
     return this.billing.listPlans();
   }

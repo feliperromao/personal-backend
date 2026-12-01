@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { Exercise , ExerciseSchema} from '@src/@infra/models/exercise/mongoose/exercise.model';
 import { ExercisesController } from './exercises.controller';
 import { JwtService } from '@nestjs/jwt';
+import { AdminExercisesController } from './admin-exercises.controller';
 
 @Module({
   imports: [
@@ -13,6 +14,6 @@ import { JwtService } from '@nestjs/jwt';
     MongooseModule.forFeature([{ name: Exercise.name, schema: ExerciseSchema }]),
   ],
   providers: [ExercisesService, ExerciseRepository, JwtService],
-  controllers: [ExercisesController]
+  controllers: [ExercisesController, AdminExercisesController]
 })
 export class ExercisesModule {}

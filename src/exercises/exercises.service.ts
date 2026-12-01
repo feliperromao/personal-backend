@@ -1,9 +1,11 @@
-import { BadRequestException, HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ExerciseDto } from '@src/exercises/dtos/exercise.dto';
 import { ExerciseRepository } from '@src/@infra/repository/exercise/exercise.repository';
+import { DEFAULT_EXERCISE_OWNER } from '@src/@infra/models/exercise/mongoose/exercise.model';
 import { Exercise } from './exercise.entity';
 import ExerciseFactory from '@src/exercises/exercise.factory';
 import { UsersService } from '@src/users/users.service';
+import { DefaultExerciseInput } from './inputs/default-exercise.input';
 
 @Injectable()
 export class ExercisesService {
@@ -27,6 +29,7 @@ export class ExercisesService {
 
   async update(id: string, exerciseData: ExerciseDto): Promise<Exercise> {
     const exercise = await this.repository.update(id, exerciseData);
+    if (!exercise) throw new NotFoundException('Exercício não encontrado.');
     return ExerciseFactory.create(exercise)
   }
 
@@ -36,16 +39,27 @@ export class ExercisesService {
     return result
   }
 
-  async getDefaultExercises(): Promise<Exercise[]> {
+  async getDefaultExercises() {
     const exercises = await this.repository.getDefaultExercises();
-    return exercises.map(exercise => ExerciseFactory.create(exercise))
+    return exercises.map(ExerciseFactory.createDefault);
   }
 
-  async delete(id: string): Promise<void> {
-    const exercise = await this.repository.findById(id)
-    if (exercise.personal_id === "") {
-      throw new HttpException("could not delete default exercise", HttpStatus.FORBIDDEN)
-    }
-    await this.repository.delete(id);
+  async createDefault(data: DefaultExerciseInput) {
+    const exercise = await this.repository.create({ ...data, personal_id: DEFAULT_EXERCISE_OWNER });
+    return ExerciseFactory.createDefault(exercise);
+  }
+
+  async updateDefault(id: string, data: DefaultExerciseInput) {
+    const exercise = await this.repository.updateDefault(id, data);
+    if (!exercise) throw new NotFoundException('Exercício padrão não encontrado.');
+    return ExerciseFactory.createDefault(exercise);
+  }
+
+  async delete(id: string, personalId: string): Promise<void> {
+    if (!await this.repository.delete(id, personalId)) throw new NotFoundException('Exercício não encontrado.');
+  }
+
+  async deleteDefault(id: string): Promise<void> {
+    if (!await this.repository.deleteDefault(id)) throw new NotFoundException('Exercício padrão não encontrado.');
   }
 }

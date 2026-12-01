@@ -150,39 +150,67 @@ describe('TrainingProgressService', () => {
     expect(await repository.findFinishedByExecutor("personal-123", USER_TYPE.STUDENT)).toHaveLength(0);
   });
 
-  it("should return only the executor's finished workouts inside the requested week", async () => {
+  it("counts finished workouts with at least one recorded set, including partial and legacy workouts", async () => {
+    const completedSeries = [{
+      exercise_id: 'exercise-1',
+      series: 1,
+      load: 0,
+      completed_at: new Date('2026-11-16T09:30:00.000Z'),
+    }];
+    const emptyWorkoutId = new Types.ObjectId();
+    const legacyEmptyWorkoutId = new Types.ObjectId();
     await model.create([
       {
         _id: new Types.ObjectId(),
         training_id: 'training-1', name: 'Monday workout', personal_id: 'personal-123',
         student_id: 'student-123', executor_id: 'student-123', executor_type: USER_TYPE.STUDENT,
+        completed_series: completedSeries,
         started_at: new Date('2026-11-16T09:00:00.000Z'), finished_at: new Date('2026-11-16T10:00:00.000Z'),
       },
       {
         _id: new Types.ObjectId(),
         training_id: 'training-2', name: 'Wednesday workout', personal_id: 'personal-123',
-        student_id: 'student-123', executor_id: 'student-123', executor_type: USER_TYPE.STUDENT,
+        student_id: 'student-123',
+        completed_series: completedSeries,
         started_at: new Date('2026-11-18T09:00:00.000Z'), finished_at: new Date('2026-11-18T10:00:00.000Z'),
       },
       {
         _id: new Types.ObjectId(),
         training_id: 'training-3', name: 'Other student', personal_id: 'personal-123',
         student_id: 'other-student', executor_id: 'other-student', executor_type: USER_TYPE.STUDENT,
+        completed_series: completedSeries,
         started_at: new Date('2026-11-18T09:00:00.000Z'), finished_at: new Date('2026-11-18T10:00:00.000Z'),
       },
       {
         _id: new Types.ObjectId(),
         training_id: 'training-4', name: 'Previous week', personal_id: 'personal-123',
         student_id: 'student-123', executor_id: 'student-123', executor_type: USER_TYPE.STUDENT,
+        completed_series: completedSeries,
         started_at: new Date('2026-11-15T09:00:00.000Z'), finished_at: new Date('2026-11-15T10:00:00.000Z'),
       },
       {
         _id: new Types.ObjectId(),
         training_id: 'training-5', name: 'Active workout', personal_id: 'personal-123',
         student_id: 'student-123', executor_id: 'student-123', executor_type: USER_TYPE.STUDENT,
+        completed_series: completedSeries,
         started_at: new Date('2026-11-19T09:00:00.000Z'),
       },
+      {
+        _id: emptyWorkoutId,
+        training_id: 'training-6', name: 'Finished without sets', personal_id: 'personal-123',
+        student_id: 'student-123', executor_id: 'student-123', executor_type: USER_TYPE.STUDENT,
+        completed_series: [],
+        finished_at: new Date('2026-11-20T10:00:00.000Z'),
+        finish_feedback: 'Equipment unavailable',
+      },
+      {
+        _id: legacyEmptyWorkoutId,
+        training_id: 'training-7', name: 'Legacy workout without sets', personal_id: 'personal-123',
+        student_id: 'student-123',
+        finished_at: new Date('2026-11-21T10:00:00.000Z'),
+      },
     ]);
+    await model.collection.updateOne({ _id: legacyEmptyWorkoutId }, { $unset: { completed_series: 1 } });
 
     const activity = await service.getWeeklyActivity(
       'student-123',
@@ -195,6 +223,7 @@ describe('TrainingProgressService', () => {
       '2026-11-16T10:00:00.000Z',
       '2026-11-18T10:00:00.000Z',
     ]);
+    expect((await repository.findById(emptyWorkoutId.toString())).finish_feedback).toBe('Equipment unavailable');
   });
 
   it('should reject an invalid weekly activity range', async () => {

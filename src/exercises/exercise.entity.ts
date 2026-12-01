@@ -1,9 +1,9 @@
-import { EXERCISE_TYPE } from './enum/exercise.type';
+import { ExerciseCategory } from './enum/exercise.type';
 
 export class Exercise {
   id: string;
   name: string;
-  type: EXERCISE_TYPE;
+  type: ExerciseCategory;
   personal_id: string;
   instructions?: string;
   video?: string;

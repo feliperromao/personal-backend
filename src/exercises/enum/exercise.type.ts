@@ -11,3 +11,5 @@ export enum  EXERCISE_TYPE {
   CARDIO = "Cardio",
   MOBILITY = "Mobilidade",
 }
+
+export type ExerciseCategory = EXERCISE_TYPE | keyof typeof EXERCISE_TYPE;

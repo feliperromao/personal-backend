@@ -1,10 +1,10 @@
-import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
+import { ExerciseCategory } from '@src/exercises/enum/exercise.type';
 
 export interface ExerciseDto {
   name: string;
   personal_id: string;
   instructions?: string;
-  type: EXERCISE_TYPE;
+  type: ExerciseCategory;
   video?: string;
   rest: number;
   series: number;
