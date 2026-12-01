@@ -7,7 +7,7 @@ import { ObjectId } from 'mongodb';
 import { USER_TYPE } from '@src/users/enum/user.type';
 
 type UserUpdate = Partial<Pick<User, 'name' | 'email' | 'phone' | 'password' | 'blocked' |
-  'subscription_id' | 'pending_subscription_id' | 'initial_plan_assigned' | 'payment_checkout'>>;
+  'subscription_id' | 'pending_subscription_id' | 'subscription_trial' | 'initial_plan_assigned' | 'payment_checkout'>>;
 
 @Injectable()
 export class UserRepository {
@@ -47,7 +47,11 @@ export class UserRepository {
   async countPersonalsBySubscription(subscription_id: string): Promise<number> {
     return await this.model.countDocuments({
       type: USER_TYPE.PERSONAL,
-      $or: [{ subscription_id }, { pending_subscription_id: subscription_id }],
+      $or: [
+        { subscription_id },
+        { pending_subscription_id: subscription_id },
+        { 'subscription_trial.subscription_id': subscription_id, 'subscription_trial.expires_at': { $gt: new Date() } },
+      ],
     }).exec();
   }
 
@@ -112,6 +116,8 @@ export class UserRepository {
       type: USER_TYPE.PERSONAL,
       subscription_id: personal.subscription_id ?? null,
       pending_subscription_id: personal.pending_subscription_id ?? null,
+      'subscription_trial.subscription_id': personal.subscription_trial?.subscription_id ?? null,
+      'subscription_trial.expires_at': personal.subscription_trial?.expires_at ?? null,
       'payment_checkout.reference': personal.payment_checkout?.reference ?? null,
       'payment_checkout.state': personal.payment_checkout?.state ?? null,
     };

@@ -1,3 +1,5 @@
+import { PersonalPlanTrial } from './personal-plan-trial';
+
 export class User {
   id: string;
   name: string;
@@ -9,6 +11,7 @@ export class User {
   personal_id?: string;
   subscription_id?: string;
   pending_subscription_id?: string;
+  subscription_trial?: PersonalPlanTrial;
 }
 
 export class Student extends User {

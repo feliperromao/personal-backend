@@ -12,6 +12,7 @@ import {
   isCheckoutLocked,
   PersonalCheckout,
 } from '@src/users/personal-checkout';
+import { activeSubscriptionId } from '@src/users/personal-plan-trial';
 import { UsersService } from '@src/users/users.service';
 import SubscriptionFactory from '@src/subscriptions/subscription.factory';
 import { PaymentProvider } from './payment-provider';
@@ -44,7 +45,9 @@ export class BillingService {
         ? checkout.state
         : null;
     return {
-      active_plan_id: personal.subscription_id ?? null,
+      active_plan_id: activeSubscriptionId(personal),
+      subscription_id: personal.subscription_id ?? null,
+      subscription_trial: personal.subscription_trial ?? null,
       pending_plan_id: pendingPlan,
       can_change_plan:
         !personal.initial_plan_assigned && !isCheckoutLocked(checkout),
@@ -184,17 +187,19 @@ export class BillingService {
         eventId: event.id,
       };
       if (event.state !== 'paid') {
-        if (checkout.state === 'open')
-          await this.users.updatePersonalIfUnchanged(personal, {
-            payment_checkout,
-          });
-        return;
+        if (checkout.state !== 'open') return;
+        const saved = await this.users.updatePersonalIfUnchanged(personal, {
+          payment_checkout,
+        });
+        if (saved) return;
+        continue;
       }
       const saved = await this.users.updatePersonalIfUnchanged(personal, {
         subscription_id: personal.pending_subscription_id,
         pending_subscription_id: null,
         initial_plan_assigned: false,
         payment_checkout,
+        subscription_trial: null,
       });
       if (saved) return;
     }

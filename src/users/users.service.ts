@@ -11,6 +11,7 @@ import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/sub
 import { Subscription } from '@src/subscriptions/subscription.entity';
 import SubscriptionFactory from '@src/subscriptions/subscription.factory';
 import { isCheckoutLocked } from './personal-checkout';
+import { activeSubscriptionId } from './personal-plan-trial';
 
 @Injectable()
 export class UsersService {
@@ -104,6 +105,31 @@ export class UsersService {
     return this.setPersonalPlan(id, subscriptionId);
   }
 
+  async grantPersonalPlanTrial(id: string, subscriptionId: string, durationDays: number): Promise<User> {
+    const personal = await this.repository.findById(id);
+    if (personal?.type !== USER_TYPE.PERSONAL) throw new NotFoundException('Personal não encontrado.');
+    if (personal.subscription_id === subscriptionId) {
+      throw new ConflictException('Este plano já está ativo para o personal.');
+    }
+    if (personal.payment_checkout?.state === 'creating' && isCheckoutLocked(personal.payment_checkout)) {
+      throw new ConflictException('O checkout está sendo preparado. Tente liberar o teste em instantes.');
+    }
+
+    const plan = await this.getSelectedPlan(subscriptionId);
+    const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
+    if (Number.isNaN(expiresAt.getTime())) {
+      throw new BadRequestException('O prazo informado ultrapassa a data máxima suportada.');
+    }
+    const saved = await this.repository.updatePersonalIfUnchanged(personal, {
+      subscription_trial: {
+        subscription_id: plan.id,
+        expires_at: expiresAt,
+      },
+    });
+    if (!saved) throw new ConflictException('O plano foi atualizado. Recarregue a página e tente novamente.');
+    return StudentFactory.create(saved);
+  }
+
   private async setPersonalPlan(id: string, subscriptionId: string, adminUpdate?: Partial<PersonalDto>): Promise<User> {
     const personal = await this.repository.findById(id);
     if (personal?.type !== USER_TYPE.PERSONAL) throw new NotFoundException('Personal não encontrado.');
@@ -152,11 +178,12 @@ export class UsersService {
     if (!personal || personal.type !== USER_TYPE.PERSONAL) {
       throw new BadRequestException('Personal não encontrado.');
     }
-    if (!personal.subscription_id) {
+    const subscriptionId = activeSubscriptionId(personal);
+    if (!subscriptionId) {
       throw new BadRequestException('Personal não possui plano de assinatura associado.');
     }
 
-    const document = await this.subscriptionRepository.findById(personal.subscription_id);
+    const document = await this.subscriptionRepository.findById(subscriptionId);
     if (!document) {
       throw new BadRequestException('O plano associado ao personal não existe mais.');
     }

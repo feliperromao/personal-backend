@@ -2,6 +2,7 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from 'mongoose';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { PersonalCheckout } from '@src/users/personal-checkout';
+import { PersonalPlanTrial } from '@src/users/personal-plan-trial';
 
 const checkoutSchema = new mongoose.Schema<PersonalCheckout>({
   reference: { type: String, required: true },
@@ -12,6 +13,11 @@ const checkoutSchema = new mongoose.Schema<PersonalCheckout>({
   providerId: String,
   url: String,
   eventId: String,
+}, { _id: false });
+
+const planTrialSchema = new mongoose.Schema<PersonalPlanTrial>({
+  subscription_id: { type: String, required: true },
+  expires_at: { type: Date, required: true },
 }, { _id: false });
 
 @Schema()
@@ -36,6 +42,9 @@ export class User extends Document {
 
   @Prop({ type: String })
   pending_subscription_id?: string;
+
+  @Prop({ type: planTrialSchema })
+  subscription_trial?: PersonalPlanTrial;
 
   @Prop()
   initial_plan_assigned?: boolean;

@@ -12,6 +12,7 @@ import { UsersService } from '@src/users/users.service';
 import { Reflector } from '@nestjs/core';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { ALLOW_PENDING_PAYMENT } from './allow-pending-payment.decorator';
+import { activeSubscriptionId } from '@src/users/personal-plan-trial';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -43,7 +44,8 @@ export class AuthGuard implements CanActivate {
     if (!user || user.blocked) throw new UnauthorizedException();
 
     const allowPending = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PAYMENT, [context.getHandler(), context.getClass()]);
-    if (!allowPending && user.type === USER_TYPE.PERSONAL && user.pending_subscription_id && !user.subscription_id) {
+    if (!allowPending && user.type === USER_TYPE.PERSONAL &&
+      (user.pending_subscription_id || user.subscription_trial) && !activeSubscriptionId(user)) {
       throw new HttpException('Ative seu plano para acessar o aplicativo.', HttpStatus.PAYMENT_REQUIRED);
     }
 

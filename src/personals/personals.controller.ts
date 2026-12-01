@@ -6,6 +6,7 @@ import { USER_TYPE } from '@src/users/enum/user.type';
 import { UsersService } from '@src/users/users.service';
 import { CreatePersonalDto } from './dtos/create-personal.dto';
 import { UpdatePersonalDto } from './dtos/update-personal.dto';
+import { GrantPersonalTrialDto } from './dtos/grant-personal-trial.dto';
 import HttpLinks from '@src/@shared/http-controls/http-links';
 
 @Controller('personals')
@@ -39,6 +40,12 @@ export class PersonalsController {
   async updatePersonal(@Param('id') id: string, @Body() body: UpdatePersonalDto) {
     const userData = { ...body, id }
     const data = await this.usersService.updatePersonal(userData);
+    return this.withoutPassword(data);
+  }
+
+  @Put('/:id/trial')
+  async grantPersonalTrial(@Param('id') id: string, @Body() body: GrantPersonalTrialDto) {
+    const data = await this.usersService.grantPersonalPlanTrial(id, body.subscription_id, body.duration_days);
     return this.withoutPassword(data);
   }
 

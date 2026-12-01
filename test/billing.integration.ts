@@ -100,14 +100,14 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     .post('/auth/login')
     .send(credentials)
     .expect(200);
-  const createPlan = async (name: string, price_brl: number) => {
+  const createPlan = async (name: string, price_brl: number, max_students = 2) => {
     const { body } = await api
       .post('/subscriptions')
       .auth(admin.access_token, { type: 'bearer' })
       .send({
         name,
         price_brl,
-        max_students: 2,
+        max_students,
         max_exercises: 10,
         max_training: 5,
       })
@@ -142,6 +142,13 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       .send({ subscription_id });
   const students = (token: string) =>
     api.get('/students').auth(token, { type: 'bearer' });
+  const expireTrial = async (id: string) => {
+    const updated = await users.collection.updateOne(
+      { _id: new Types.ObjectId(id) },
+      { $set: { 'subscription_trial.expires_at': new Date(0) } },
+    );
+    assert.equal(updated.modifiedCount, 1);
+  };
   const event = (kind: string, id: string, token = webhookToken) =>
     api
       .post('/billing/webhooks/asaas')
@@ -292,4 +299,84 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       await students(personal.access_token).expect(200);
     },
   );
+
+  await t.test('admin concede acesso por prazo determinado sem abrir checkout', async () => {
+    const trialPlan = await createPlan('Plano de teste', 49.9, 3);
+    const { body: personal } = await register('trial@example.com', trialPlan).expect(201);
+    const token = personal.access_token;
+    const trialPath = `/personals/${personal.user.id}/trial`;
+    const grant = (accessToken = admin.access_token, duration_days = 30) => api
+      .put(trialPath)
+      .auth(accessToken, { type: 'bearer' })
+      .send({ subscription_id: trialPlan, duration_days });
+
+    await students(token).expect(402);
+    await grant(admin.access_token, 0).expect(400);
+    await grant(admin.access_token, 1.5).expect(400);
+    const checkoutCount = attempts.length;
+    const start = Date.now();
+    const { body: approved } = await grant().expect(200);
+    assert.equal(approved.password, undefined);
+    assert.equal(approved.subscription_id, null);
+    assert.equal(approved.subscription_trial.subscription_id, trialPlan);
+    const durationMillis = 30 * 24 * 60 * 60 * 1000;
+    const expiry = Date.parse(approved.subscription_trial.expires_at);
+    assert.ok(expiry >= start + durationMillis && expiry <= Date.now() + durationMillis);
+    await students(token).expect(200);
+    await grant(token).expect(403);
+    const { body: billing } = await status(token).expect(200);
+    assert.equal(billing.active_plan_id, trialPlan);
+    assert.equal(billing.checkout_state, null);
+    assert.equal(attempts.length, checkoutCount);
+
+    await expireTrial(personal.user.id);
+    await students(token).expect(402);
+    const { body: expired } = await status(token).expect(200);
+    assert.equal(expired.active_plan_id, null);
+    assert.equal(expired.pending_plan_id, trialPlan);
+
+    await checkout(token, trialPlan).expect(200);
+    await grant().expect(200);
+    assert.equal(attempts.length, checkoutCount + 1);
+    assert.equal((await status(token).expect(200)).body.checkout_state, 'open');
+    await event('CHECKOUT_PAID', attempts.at(-1).id).expect(200);
+    const { body: purchased } = await status(token).expect(200);
+    assert.equal(purchased.active_plan_id, trialPlan);
+    assert.equal(purchased.subscription_trial, null);
+    await students(token).expect(200);
+  });
+
+  await t.test('teste aplica os limites do plano durante o prazo e depois retorna ao plano anterior', async () => {
+    const temporary = await createPlan('Plano temporário', 79.9, 3);
+    const { body: personal } = await register('trial-with-plan@example.com', free).expect(201);
+    const token = personal.access_token;
+    const removeTemporary = () => api.delete(`/subscriptions/${temporary}`).auth(admin.access_token, { type: 'bearer' });
+    const createStudent = (number: number) => api.post('/students').auth(token, { type: 'bearer' }).send({
+      name: `Aluno ${number}`,
+      email: `trial-student-${number}@example.com`,
+      phone: '85999999999',
+      password: 'password-test',
+      confirm_password: 'password-test',
+      birthdate: '2000-01-01',
+      weight: 70,
+      height: 170,
+      monthly_value_brl: 0,
+      blocked: false,
+    });
+    await createStudent(1).expect(201);
+    await createStudent(2).expect(201);
+    await createStudent(3).expect(400);
+    await api.put(`/personals/${personal.user.id}/trial`)
+      .auth(admin.access_token, { type: 'bearer' })
+      .send({ subscription_id: temporary, duration_days: 7 })
+      .expect(200);
+    await removeTemporary().expect(409);
+    await createStudent(3).expect(201);
+    assert.match((await createStudent(4).expect(400)).body.message, /3 alunos/);
+    await expireTrial(personal.user.id);
+    await students(token).expect(200);
+    assert.equal((await status(token).expect(200)).body.active_plan_id, free);
+    assert.match((await createStudent(4).expect(400)).body.message, /2 alunos/);
+    await removeTemporary().expect(200);
+  });
 });

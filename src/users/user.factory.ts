@@ -14,6 +14,12 @@ export class StudentFactory {
       personal_id: model.personal_id ?? null,
       subscription_id: model.subscription_id ?? null,
       ...(model.type === USER_TYPE.PERSONAL && { pending_subscription_id: model.pending_subscription_id ?? null }),
+      ...(model.subscription_trial && {
+        subscription_trial: {
+          subscription_id: model.subscription_trial.subscription_id,
+          expires_at: model.subscription_trial.expires_at,
+        },
+      }),
       birthdate: model.birthdate,
       height: model.height,
       phone: model.phone,
