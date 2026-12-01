@@ -5,6 +5,7 @@ export enum  EXERCISE_TYPE {
   SHOULDERS = "Ombros",
   BICEPS = "Biceps",
   TRICEPS = "Triceps",
+  FOREARMS = "Antebraços",
   ABS = "Abdomem",
   GLUTES = "Gluteos",
   CALVES = "Panturrilhas",
