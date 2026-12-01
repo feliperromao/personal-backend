@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import {
+  CheckoutCancellation,
   CheckoutNotification,
   CheckoutRequest,
   PaymentProvider,
@@ -89,6 +90,7 @@ export class AsaasPaymentProvider extends PaymentProvider {
         },
       ],
     });
+    await this.requireSuccess(response);
 
     const data = (await response.json().catch(() => null)) as {
       id?: unknown;
@@ -105,13 +107,29 @@ export class AsaasPaymentProvider extends PaymentProvider {
     };
   }
 
-  async cancelCheckout(id: string): Promise<void> {
+  async cancelCheckout(id: string): Promise<CheckoutCancellation> {
     const { api, apiKey } = this.getConfig();
     const response = await this.post(
       `${api}/checkouts/${encodeURIComponent(id)}/cancel`,
       apiKey,
     );
-    await response.body?.cancel();
+    if (response.status === 400) {
+      const data = (await response.json().catch(() => null)) as {
+        errors?: Array<{ code?: unknown }>;
+      } | null;
+      if (
+        Array.isArray(data?.errors) &&
+        data.errors.some((error) => error?.code === 'invalid_action')
+      ) {
+        this.logger.warn(
+          'A Asaas recusou o cancelamento de um checkout inativo (HTTP 400, invalid_action).',
+        );
+        return 'inactive';
+      }
+    }
+    await this.requireSuccess(response);
+    await response.body?.cancel().catch(() => undefined);
+    return 'canceled';
   }
 
   readNotification(
@@ -191,7 +209,7 @@ export class AsaasPaymentProvider extends PaymentProvider {
     body?: unknown,
   ): Promise<Response> {
     try {
-      const response = await fetch(url, {
+      return await fetch(url, {
         method: 'POST',
         redirect: 'error',
         headers: {
@@ -203,13 +221,23 @@ export class AsaasPaymentProvider extends PaymentProvider {
         body: body ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(12_000),
       });
-      if (response.ok) return response;
-      this.logger.warn(`A API da Asaas retornou HTTP ${response.status}.`);
-      await response.body?.cancel();
     } catch {
       this.logger.warn('Falha de comunicação com a API da Asaas.');
+      throw this.requestError();
     }
-    throw new BadGatewayException(
+  }
+
+  private async requireSuccess(response: Response): Promise<void> {
+    if (response.ok) return;
+    this.logger.warn(`A API da Asaas retornou HTTP ${response.status}.`);
+    if (!response.bodyUsed) {
+      await response.body?.cancel().catch(() => undefined);
+    }
+    throw this.requestError();
+  }
+
+  private requestError(): BadGatewayException {
+    return new BadGatewayException(
       'Não foi possível concluir a solicitação na Asaas. Tente novamente.',
     );
   }

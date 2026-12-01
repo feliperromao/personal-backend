@@ -27,6 +27,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
 
   const attempts: Array<{ id: string; reference: string; value: number }> = [];
   const canceled: string[] = [];
+  const cancellationErrors = new Map<string, string>();
   t.mock.method(
     globalThis,
     'fetch',
@@ -39,8 +40,14 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       const url = new URL(input);
       assert.equal(url.hostname, 'api-sandbox.asaas.com');
       if (url.pathname.endsWith('/cancel')) {
-        canceled.push(url.pathname.split('/')[3]);
-        return Response.json({});
+        const id = url.pathname.split('/')[3];
+        const code = cancellationErrors.get(id);
+        if (code) {
+          return Response.json({ errors: [{ code }] }, { status: 400 });
+        }
+        canceled.push(id);
+        cancellationErrors.set(id, 'invalid_action');
+        return Response.json({ id, status: 'CANCELED' });
       }
 
       assert.equal(url.pathname, '/v3/checkouts');
@@ -135,6 +142,8 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       .send({ subscription_id });
   const status = (token: string) =>
     api.get('/billing/me').auth(token, { type: 'bearer' });
+  const cancel = (token: string) =>
+    api.post('/billing/checkout/cancel').auth(token, { type: 'bearer' });
   const select = (token: string, subscription_id: string) =>
     api
       .put('/billing/plan')
@@ -225,6 +234,15 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       await students(token).expect(200);
       await checkout(token, higher).expect(200);
       const second = attempts[1];
+      cancellationErrors.set(second.id, 'invalid_object');
+      await cancel(token).expect(502);
+      cancellationErrors.set(second.id, 'invalid_action');
+      const conflict = await cancel(token).expect(409);
+      assert.match(conflict.body.message, /checkout já está encerrado/);
+      assert.equal(
+        (await status(token).expect(200)).body.checkout_state,
+        'open',
+      );
       await event('CHECKOUT_EXPIRED', second.id).expect(200);
       assert.equal(
         (await status(token).expect(200)).body.checkout_state,
@@ -232,10 +250,14 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       );
       await checkout(token, higher).expect(200);
       const third = attempts[2];
-      await api
-        .post('/billing/checkout/cancel')
-        .auth(token, { type: 'bearer' })
-        .expect(200);
+      const canceledCheckout = await cancel(token).expect(200);
+      assert.equal(canceledCheckout.body.checkout_state, 'canceled');
+      assert.equal(canceledCheckout.body.active_plan_id, paid);
+      assert.equal(canceledCheckout.body.can_change_plan, true);
+      assert.equal(
+        (await cancel(token).expect(200)).body.checkout_state,
+        'canceled',
+      );
       assert.deepEqual(canceled, [third.id]);
       await event('CHECKOUT_CANCELED', third.id).expect(200);
       assert.equal(
@@ -245,6 +267,8 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       await checkout(token, higher).expect(200);
       await event('CHECKOUT_PAID', first.id).expect(200);
       assert.equal((await status(token).expect(200)).body.active_plan_id, paid);
+      cancellationErrors.set(attempts[3].id, 'invalid_action');
+      await cancel(token).expect(409);
       await event('CHECKOUT_PAID', attempts[3].id).expect(200);
       assert.equal(
         (await status(token).expect(200)).body.active_plan_id,

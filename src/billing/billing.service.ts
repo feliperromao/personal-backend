@@ -15,7 +15,7 @@ import {
 import { activeSubscriptionId } from '@src/users/personal-plan-trial';
 import { UsersService } from '@src/users/users.service';
 import SubscriptionFactory from '@src/subscriptions/subscription.factory';
-import { PaymentProvider } from './payment-provider';
+import { CheckoutNotification, PaymentProvider } from './payment-provider';
 
 @Injectable()
 export class BillingService {
@@ -153,11 +153,25 @@ export class BillingService {
   async cancelCheckout(id: string) {
     const personal = await this.getPersonal(id);
     const checkout = personal.payment_checkout;
-    if (checkout?.state === 'open') {
-      this.ensureProvider(checkout);
-      await this.provider.cancelCheckout(checkout.providerId);
+    if (checkout?.state !== 'open') return this.getStatus(id);
+
+    this.ensureProvider(checkout);
+    const result = await this.provider.cancelCheckout(checkout.providerId);
+    if (result === 'canceled') {
+      await this.syncCheckout(checkout.providerId, 'canceled');
     }
-    return this.getStatus(id);
+
+    const status = await this.getStatus(id);
+    if (
+      result === 'inactive' &&
+      status.checkout_reference === checkout.reference &&
+      status.checkout_state === 'open'
+    ) {
+      throw new ConflictException(
+        'Este checkout já está encerrado na Asaas. Aguarde a atualização do status.',
+      );
+    }
+    return status;
   }
 
   async processWebhook(
@@ -168,25 +182,32 @@ export class BillingService {
     if (provider !== this.provider.name) throw new NotFoundException();
     const event = this.provider.readNotification(headers, body);
     if (!event) return;
+    await this.syncCheckout(event.checkoutId, event.state, event.id);
+  }
 
+  private async syncCheckout(
+    checkoutId: string,
+    state: CheckoutNotification['state'],
+    eventId?: string,
+  ): Promise<void> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const personal = await this.users.findPersonalByCheckout(
         this.provider.scope,
-        event.checkoutId,
+        checkoutId,
       );
       const checkout = personal?.toObject().payment_checkout;
       if (
         !personal?.pending_subscription_id ||
         !checkout ||
-        checkout.eventId === event.id
+        (eventId && checkout.eventId === eventId)
       )
         return;
       const payment_checkout = {
         ...checkout,
-        state: event.state,
-        eventId: event.id,
+        state,
+        eventId,
       };
-      if (event.state !== 'paid') {
+      if (state !== 'paid') {
         if (checkout.state !== 'open') return;
         const saved = await this.users.updatePersonalIfUnchanged(personal, {
           payment_checkout,
