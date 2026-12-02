@@ -40,6 +40,14 @@ export class UserRepository {
     return this.model.find({ personal_id: personal_id }, fieldsSelection).exec();
   }
 
+  findStudentsForFinance(personalId: string, studentId?: string) {
+    return this.model.find({
+      personal_id: personalId,
+      type: USER_TYPE.STUDENT,
+      ...(studentId && { _id: new mongoose.Types.ObjectId(studentId) }),
+    }, { name: 1, blocked: 1, monthly_value_brl: 1 }).lean().exec();
+  }
+
   async countStudents(personal_id: string): Promise<number> {
     return await this.model.countDocuments({ personal_id: personal_id }).exec();
   }

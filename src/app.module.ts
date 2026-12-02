@@ -12,6 +12,7 @@ import { StudentsModule } from './students/students.module';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ReportsModule } from './reports/reports.module';
 import { BillingModule } from './billing/billing.module';
+import { FinanceModule } from './finance/finance.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { BillingModule } from './billing/billing.module';
     SubscriptionsModule,
     ReportsModule,
     BillingModule,
+    FinanceModule,
   ],
   controllers: [AppController],
   providers: [],
