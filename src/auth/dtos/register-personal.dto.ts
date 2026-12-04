@@ -1,4 +1,5 @@
 import {
+  Allow,
   IsEmail,
   IsMongoId,
   IsString,
@@ -29,4 +30,9 @@ export class RegisterPersonalDto {
 
   @IsMongoId()
   subscription_id: string;
+}
+
+export class RegisterPersonalRequestDto extends RegisterPersonalDto {
+  @Allow()
+  recaptcha_token?: unknown;
 }

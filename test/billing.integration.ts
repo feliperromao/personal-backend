@@ -22,6 +22,8 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     ASAAS_API_KEY: 'integration-asaas-api-key',
     ASAAS_WEBHOOK_TOKEN: webhookToken,
     FRONTEND_APP_URL: 'http://localhost:5174',
+    RECAPTCHA_SITE_KEY: 'integration-recaptcha-public-key',
+    RECAPTCHA_SECRET_KEY: 'integration-recaptcha-secret-key',
     PAYMENT_RETURN_URL: 'https://api-test.example.com/billing/return',
   });
 
@@ -33,11 +35,18 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     'fetch',
     async (input: string, init: RequestInit) => {
       assert.equal(init.method, 'POST');
+      const url = new URL(input);
+      if (url.href === 'https://www.google.com/recaptcha/api/siteverify') {
+        const params = new URLSearchParams(String(init.body));
+        assert.equal(params.get('secret'), process.env.RECAPTCHA_SECRET_KEY);
+        const action = params.get('response');
+        assert.ok(action === 'login' || action === 'register_personal');
+        return Response.json({ success: true, action, hostname: 'localhost', score: 0.9 });
+      }
       assert.equal(
         new Headers(init.headers).get('access_token'),
         process.env.ASAAS_API_KEY,
       );
-      const url = new URL(input);
       assert.equal(url.hostname, 'api-sandbox.asaas.com');
       if (url.pathname.endsWith('/cancel')) {
         const id = url.pathname.split('/')[3];
@@ -105,7 +114,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
   });
   const { body: admin } = await api
     .post('/auth/login')
-    .send(credentials)
+    .send({ ...credentials, recaptcha_token: 'login' })
     .expect(200);
   const createPlan = async (name: string, price_brl: number, max_students = 2) => {
     const { body } = await api
@@ -134,7 +143,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     subscription_id,
   });
   const register = (email: string, plan: string) =>
-    api.post('/auth/register-personal').send(account(email, plan));
+    api.post('/auth/register-personal').send({ ...account(email, plan), recaptcha_token: 'register_personal' });
   const checkout = (token: string, subscription_id: string) =>
     api
       .post('/billing/checkout')
@@ -290,7 +299,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
         .expect(201);
       const { body: personal } = await api
         .post('/auth/login')
-        .send({ email: data.email, password: data.password })
+        .send({ email: data.email, password: data.password, recaptcha_token: 'login' })
         .expect(200);
       assert.equal(personal.user.pending_subscription_id, higher);
       assert.equal(

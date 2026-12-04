@@ -1,24 +1,37 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Request, UseGuards, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, Request, UseGuards, ValidationPipe } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { AuthCredentialsDto } from './dtos/auth-credentials.dto';
 import { AuthGuard } from '@src/guards/auth.guard';
 import { ChangePasswordDto } from './dtos/change-password.dto';
-import { RegisterPersonalDto } from './dtos/register-personal.dto';
+import { RegisterPersonalRequestDto } from './dtos/register-personal.dto';
 import { AllowPendingPayment } from '@src/guards/allow-pending-payment.decorator';
+import { RecaptchaService } from './recaptcha.service';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private recaptchaService: RecaptchaService,
+  ) {}
+
+  @Get('recaptcha')
+  @Header('Cache-Control', 'no-store')
+  getRecaptchaConfig() {
+    return this.recaptchaService.getPublicConfig();
+  }
 
   @HttpCode(HttpStatus.OK)
   @Post('login')
   async signIn(@Body() loginData: AuthCredentialsDto) {
-    return await this.authService.login(loginData.email, loginData.password);
+    await this.recaptchaService.verify(loginData?.recaptcha_token, 'login');
+    return this.authService.login(loginData.email, loginData.password);
   }
 
   @Post('register-personal')
-  async registerPersonal(@Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) data: RegisterPersonalDto) {
-    return this.authService.registerPersonal(data);
+  async registerPersonal(@Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) data: RegisterPersonalRequestDto) {
+    const { recaptcha_token, ...account } = data;
+    await this.recaptchaService.verify(recaptcha_token, 'register_personal');
+    return this.authService.registerPersonal(account);
   }
 
   @HttpCode(HttpStatus.OK)
@@ -26,6 +39,7 @@ export class AuthController {
   @AllowPendingPayment()
   @Post('change-password')
   async changePassword(@Request() req, @Body() data: ChangePasswordDto) {
+    await this.recaptchaService.verify(data?.recaptcha_token, 'change_password');
     return this.authService.changePassword(
       req['user'].id,
       data.current_password,

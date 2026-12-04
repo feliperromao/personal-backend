@@ -19,6 +19,12 @@ Em desenvolvimento local, as variáveis antigas `MONGODB_HOST`,
 `MONGODB_PORT`, `MONGODB_USER` e `MONGODB_PWD` continuam compatíveis com o
 Docker Compose.
 
+## Google reCAPTCHA v3
+
+Cadastre o domínio do frontend no [console do reCAPTCHA](https://www.google.com/recaptcha/admin/create) e preencha `RECAPTCHA_SITE_KEY` e `RECAPTCHA_SECRET_KEY` no `.env` do backend. No Render, preencha as duas variáveis de ambiente do serviço. Use `FRONTEND_APP_URL` com a origem do frontend e reinicie a API depois de alterar a configuração. Para desenvolvimento, use chaves próprias com `localhost` autorizado no console.
+
+O frontend carrega a chave pública em tempo de execução. Login, cadastro e redefinição de senha exigem um novo token do Google a cada envio. A API confere a ação, o domínio e a pontuação mínima de 0,5.
+
 ## Checkout e ativação de personals
 
 O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin e libera automaticamente planos com preço zero. Um plano pago fica pendente até o recebimento do webhook da Asaas. Se o personal já tiver um plano ativo, a troca para outro plano pago só muda os limites depois da confirmação. O plano pago escolhido pelo admin para o primeiro acesso aparece na tela de ativação ao entrar. O checkout faz uma cobrança avulsa por Pix ou cartão.
