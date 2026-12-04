@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { TrainingProgressService } from './training-progress.service';
 import { TrainingProgress, TrainingProgressSchema } from '@src/@infra/models/training-progress/mongoose/training-progress.model';
-import { Model, Types, connect } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import TrainingProgressRepository from '@src/@infra/repository/training-progress/training-progress.repository';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
@@ -12,7 +12,6 @@ import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
 import { USER_TYPE } from '@src/users/enum/user.type';
 
 let mongod: MongoMemoryServer;
-let mongoConnection;
 
 describe('TrainingProgressService', () => {
   let service: TrainingProgressService;
@@ -20,16 +19,14 @@ describe('TrainingProgressService', () => {
   let trainingRepository: TrainingsRepository;
   let model: Model<TrainingProgress>;
   let trainingModel: Model<Training>;
+  let module: TestingModule;
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
-    const uri = mongod.getUri();
-
-    mongoConnection = (await connect(uri, {}));
   });
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       imports: [
         MongooseModule.forRootAsync({
           useFactory: async () => ({
@@ -51,25 +48,23 @@ describe('TrainingProgressService', () => {
     await trainingModel.deleteMany({});
   });
 
-  afterAll(async () => {
-    await mongoConnection.connection.close();
-    await mongod.stop();
-  })
+  afterEach(async () => module?.close());
+  afterAll(async () => mongod?.stop());
 
   it('should be defined', () => {
     expect(service).toBeDefined();
   });
 
   it("should throws if training not exists when try start a training", async () => {
-    await expect(service.startTraining("6719412f0024cd0c7a0bb59c", "student-123", USER_TYPE.STUDENT)).rejects.toThrowError("Training not found");
+    await expect(service.startTraining("6719412f0024cd0c7a0bb59c", "student-123", USER_TYPE.STUDENT)).rejects.toThrow("Training not found");
   });
 
   it("should throws if training not exists when try finish a training", async () => {
-    await expect(service.finishTraining("6719412f0024cd0c7a0bb59c", FINISH_STATUS.MUITO_INTENSA, "student-123")).rejects.toThrowError("TrainingProgress not found");
+    await expect(service.finishTraining("6719412f0024cd0c7a0bb59c", FINISH_STATUS.MUITO_INTENSA, "student-123")).rejects.toThrow("TrainingProgress not found");
   })
 
   it("should throws if training not exists when try cancel a training", async () => {
-    await expect(service.cancelTraining("6719412f0024cd0c7a0bb59c", "student-123")).rejects.toThrowError("TrainingProgress not found");
+    await expect(service.cancelTraining("6719412f0024cd0c7a0bb59c", "student-123")).rejects.toThrow("TrainingProgress not found");
   })
 
   it("should start a training", async () => {
@@ -232,7 +227,7 @@ describe('TrainingProgressService', () => {
       USER_TYPE.STUDENT,
       '2026-11-23T00:00:00.000Z',
       '2026-11-16T00:00:00.000Z',
-    )).rejects.toThrowError('Weekly activity range must be between 1 and 8 days');
+    )).rejects.toThrow('Weekly activity range must be between 1 and 8 days');
   });
 
   it("should reject a personal trying to execute another personal's training", async () => {
@@ -245,7 +240,7 @@ describe('TrainingProgressService', () => {
     });
 
     await expect(service.startTraining(training.id, "another-personal", USER_TYPE.PERSONAL))
-      .rejects.toThrowError("Training is not available for this user");
+      .rejects.toThrow("Training is not available for this user");
   });
 
   it("should reject finishing or canceling another user's execution", async () => {
@@ -260,9 +255,9 @@ describe('TrainingProgressService', () => {
     const progress = await service.startTraining(training.id, "student-owner", USER_TYPE.STUDENT);
 
     await expect(service.finishTraining(progress.id, FINISH_STATUS.MODERADA, "another-student"))
-      .rejects.toThrowError("TrainingProgress not found");
+      .rejects.toThrow("TrainingProgress not found");
     await expect(service.cancelTraining(progress.id, "another-student"))
-      .rejects.toThrowError("TrainingProgress not found");
+      .rejects.toThrow("TrainingProgress not found");
   });
 
   it("should persist the load used in each completed series without duplicates", async () => {
@@ -372,7 +367,7 @@ describe('TrainingProgressService', () => {
 
     await expect(service.completeGroupSeries(progress.id, "student-123", 'group-1', 2, [
       { exercise_id: 'exercise-1', load: 12 },
-    ])).rejects.toThrowError('All exercises in the group must be completed together');
+    ])).rejects.toThrow('All exercises in the group must be completed together');
   });
 
   it("should reject series outside the exercise range or belonging to another student", async () => {
@@ -396,9 +391,9 @@ describe('TrainingProgressService', () => {
     const progress = await service.startTraining(training.id, "student-owner", USER_TYPE.STUDENT);
 
     await expect(service.completeSeries(progress.id, "another-student", "exercise-1", 1, 40))
-      .rejects.toThrowError("Active TrainingProgress not found");
+      .rejects.toThrow("Active TrainingProgress not found");
     await expect(service.completeSeries(progress.id, "student-owner", "exercise-1", 4, 40))
-      .rejects.toThrowError("Series must be between 1 and 3");
+      .rejects.toThrow("Series must be between 1 and 3");
   });
 
   it("should finish training", async () => {

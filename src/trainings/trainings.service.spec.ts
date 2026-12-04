@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { TrainingsService } from './trainings.service';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { Model, connect } from 'mongoose';
+import { Model } from 'mongoose';
 import { Training, TrainingSchema } from '@src/@infra/models/training/mongoose/training.model';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import TrainingsRepository from '@src/@infra/repository/trainings/training.repository';
@@ -11,28 +11,23 @@ import { UsersService } from '@src/users/users.service';
 import { USER_TYPE } from '@src/users/enum/user.type';
 
 let mongod: MongoMemoryServer;
-let mongoConnection;
 
 describe('TrainingsService', () => {
   let service: TrainingsService;
   let repository: TrainingsRepository;
   let model: Model<Training>;
   let usersService: UsersService;
+  let module: TestingModule;
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
-    const uri = mongod.getUri();
-  
-    mongoConnection = (await connect(uri, {}));
   });
 
-  afterAll(async() => {
-    await mongoConnection.connection.close();
-    await mongod.stop();
-  })
+  afterEach(async () => module?.close());
+  afterAll(async () => mongod?.stop());
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       imports: [
         MongooseModule.forRootAsync({
           useFactory: async () => ({
@@ -164,7 +159,7 @@ describe('TrainingsService', () => {
     const data = getTrainingData();
     data.exercise_groups = [{ id: 'group-1', exercise_ids: ['1', 'missing'], series: 3, rest: 75 }];
 
-    await expect(service.create(data)).rejects.toThrowError('Exercise groups must contain unique exercises');
+    await expect(service.create(data)).rejects.toThrow('Exercise groups must contain unique exercises');
   });
 
   it("should update a training", async () => {

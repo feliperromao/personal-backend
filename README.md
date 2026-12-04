@@ -1,3 +1,8 @@
+## Desenvolvimento local
+
+O backend usa Node.js 26 LTS a partir da versão 26.14.0. Execute `make build`
+para atualizar a imagem local e iniciar a API com o Docker Compose.
+
 ## Deploy no Render com MongoDB Atlas
 
 O arquivo `render.yaml` configura a API como um Web Service no plano gratuito,

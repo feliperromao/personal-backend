@@ -1,3 +1,6 @@
 .files
 .env
 .env.*
+.git
+dist
+node_modules

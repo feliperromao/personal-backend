@@ -3,7 +3,7 @@ import { AuthService } from './auth.service';
 import { UsersService } from '@src/users/users.service';
 import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { MongoMemoryServer } from 'mongodb-memory-server';
-import { Model, connect } from 'mongoose';
+import { Model } from 'mongoose';
 import { User, UserSchema } from '@src/@infra/models/user/mongoose/user.model';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
@@ -13,34 +13,26 @@ import * as dotenv from 'dotenv';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
 import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/subscription.repository';
 
-jest.mock('@nestjs/jwt', () => ({
-  JwtService: class JwtService {},
-}));
 dotenv.config();
 
 let mongod: MongoMemoryServer;
-let mongoConnection;
 let model: Model<User>;
 
 describe('AuthService', () => {
   let service: AuthService;
   let usersService: UsersService;
   let repository: UserRepository;
+  let module: TestingModule;
 
   beforeAll(async () => {
     mongod = await MongoMemoryServer.create();
-    const uri = mongod.getUri();
-  
-    mongoConnection = (await connect(uri, {}));
   });
 
-  afterAll(async() => {
-    await mongoConnection.connection.close();
-    await mongod.stop();
-  })
+  afterEach(async () => module?.close());
+  afterAll(async () => mongod?.stop());
 
   beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       imports: [
         MongooseModule.forRootAsync({
           useFactory: async () => ({
@@ -98,7 +90,7 @@ describe('AuthService', () => {
   });
 
   it("should throws if user not found", async () => {
-    expect(async () => await service.login("student_1@mail.com", "password")).rejects.toThrow(
+    await expect(service.login("student_1@mail.com", "password")).rejects.toThrow(
       new UnauthorizedException("invalid credentials")
     );
   })
@@ -123,7 +115,7 @@ describe('AuthService', () => {
   })
 
   it("should throws if credentials is invalid", async () => {
-    expect(async () => await service.login("student_1@mail.com", "wronk_password")).rejects.toThrow(
+    await expect(service.login("student_1@mail.com", "wronk_password")).rejects.toThrow(
       new UnauthorizedException("invalid credentials")
     );
   })

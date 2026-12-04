@@ -6,8 +6,6 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { RecaptchaService } from './recaptcha.service';
 
-jest.mock('@nestjs/jwt', () => ({ JwtService: class JwtService {} }));
-
 describe('reCAPTCHA nas rotas de autenticação', () => {
   let app: INestApplication;
   const originalEnv = process.env;
