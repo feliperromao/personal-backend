@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '@src/guards/auth.guard';
 import { Roles } from '@src/guards/roles.decorator';
@@ -11,6 +11,7 @@ import SearchQueryDto from '@src/@shared/pagination/search-query.dto';
 import { CreateSudentInput } from './input/create-student.input';
 import { UpdateSudentInput } from './input/update-student.input';
 import { StudentAnamnesisInput } from './input/student-anamnesis.input';
+import { StudentMeasurementInput } from './input/student-measurement.input';
 
 @Controller('students')
 @Roles(USER_TYPE.PERSONAL)
@@ -63,6 +64,37 @@ export class StudentsController {
     @Body() anamnesis: StudentAnamnesisInput,
   ) {
     return { data: await this.usersService.updateStudentAnamnesis(id, personalId, anamnesis) };
+  }
+
+  @Get('me/measurements/access')
+  @Roles(USER_TYPE.STUDENT)
+  @Header('Cache-Control', 'private, no-store')
+  getMeasurementsAccess(@Req() request: Request & { user: { show_measurements: boolean } }) {
+    return { show_measurements: request.user.show_measurements };
+  }
+
+  @Get('me/measurements')
+  @Roles(USER_TYPE.STUDENT)
+  @Header('Cache-Control', 'private, no-store')
+  async getOwnMeasurements(@Headers('user_id') studentId: string) {
+    return { data: await this.usersService.getOwnMeasurements(studentId) };
+  }
+
+  @Get(':id/measurements')
+  @Header('Cache-Control', 'private, no-store')
+  async getStudentMeasurements(@Headers('user_id') personalId: string, @Param('id') id: string) {
+    return { data: await this.usersService.getStudentMeasurements(id, personalId) };
+  }
+
+  @Put(':id/measurements/:measurementId')
+  @Header('Cache-Control', 'private, no-store')
+  async saveStudentMeasurement(
+    @Headers('user_id') personalId: string,
+    @Param('id') id: string,
+    @Param('measurementId', new ParseUUIDPipe({ version: '4' })) measurementId: string,
+    @Body() input: StudentMeasurementInput,
+  ) {
+    return { data: await this.usersService.saveStudentMeasurement(id, personalId, measurementId, input) };
   }
 
   @Post("/")

@@ -14,6 +14,7 @@ export class User {
   subscription_trial?: PersonalPlanTrial;
   show_workout_timer?: boolean;
   show_anamnesis?: boolean;
+  show_measurements?: boolean;
 }
 
 export class Student extends User {

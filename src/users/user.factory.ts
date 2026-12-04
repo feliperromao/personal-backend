@@ -28,6 +28,7 @@ export class StudentFactory {
       ...(model.type === USER_TYPE.STUDENT && {
         show_workout_timer: model.show_workout_timer === true,
         show_anamnesis: model.show_anamnesis === true,
+        show_measurements: model.show_measurements === true,
       }),
     }
   }

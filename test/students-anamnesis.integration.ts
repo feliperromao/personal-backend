@@ -5,6 +5,7 @@ import { getModelToken } from '@nestjs/mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Model, Types } from 'mongoose';
 import { strict as assert } from 'node:assert';
+import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request = require('supertest');
 import { Subscription } from '@src/@infra/models/subscription/mongoose/subscription.model';
@@ -217,4 +218,59 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     .get(ownAnamnesis)
     .auth(token(legacyStudentId), auth)
     .expect(200, { data: null });
+
+  await t.test('persiste e atualiza medidas por registro e protege o histórico', async () => {
+    const initial = { measured_on: '2026-08-17', weight_kg: 62.25, waist_cm: 78 };
+    const ownHistory = '/students/me/measurements';
+    const measurementProfile = { ...profile, email: 'measurements@example.test' };
+    await api.post('/students').auth(trainer, auth).send({
+      ...measurementProfile, initial_measurement: { measured_on: '2026-02-30', waist_cm: 80 },
+    }).expect(400);
+    const { body: { data: createdStudent } } = await api.post('/students').auth(trainer, auth).send({
+      ...measurementProfile, initial_measurement: initial,
+    }).expect(201);
+    const studentToken = token(createdStudent.id);
+    const profileUrl = `/students/${createdStudent.id}`;
+    const historyUrl = `${profileUrl}/measurements`;
+    assert.equal(createdStudent.show_measurements, false);
+    assert.equal(createdStudent.measurements, undefined);
+    await api.get(`${ownHistory}/access`).auth(token(legacyStudentId), auth).expect(200, { show_measurements: false });
+    await api.get(ownHistory).auth(studentToken, auth).expect(403);
+    await api.get(historyUrl).auth(otherTrainer, auth).expect(404);
+    await api.get(historyUrl).auth(studentToken, auth).expect(403);
+    const { body: { data: history }, headers } = await api.get(historyUrl).auth(trainer, auth).expect(200);
+    assert.equal(headers['cache-control'], 'private, no-store');
+    assert.equal(history.length, 1);
+    assert.deepEqual(history[0], { id: history[0].id, ...initial });
+
+    const newId = randomUUID();
+    const otherId = randomUUID();
+    const recent = { measured_on: '2026-11-19', weight_kg: 63.5, waist_cm: 76.25 };
+    const middle = { measured_on: '2026-10-20', weight_kg: 63.1 };
+    const recordUrl = `${historyUrl}/${newId}`;
+    await api.put(recordUrl).auth(otherTrainer, auth).send(recent).expect(404);
+    await api.put(recordUrl).auth(studentToken, auth).send(recent).expect(403);
+    for (const invalid of [{ measured_on: initial.measured_on }, { ...recent, waist_cm: 0.0000001 }, { ...recent, waist_cm: 76.255 }, { ...recent, private_note: 'x' }]) {
+      await api.put(recordUrl).auth(trainer, auth).send(invalid).expect(400);
+    }
+    await Promise.all([
+      api.put(recordUrl).auth(trainer, auth).send(recent).expect(200),
+      api.put(`${historyUrl}/${otherId}`).auth(trainer, auth).send(middle).expect(200),
+    ]);
+    await api.put(recordUrl).auth(trainer, auth).send(recent).expect(200);
+    const corrected = { measured_on: recent.measured_on, waist_cm: 75.5 };
+    await api.put(recordUrl).auth(trainer, auth).send(corrected).expect(200);
+
+    await api.put(profileUrl).auth(trainer, auth).send({ show_measurements: true }).expect(200);
+    await api.get(`${ownHistory}/access`).auth(studentToken, auth).expect(200, { show_measurements: true });
+    await api.get(ownHistory).auth(studentToken, auth).expect(200, {
+      data: [{ id: newId, ...corrected }, { id: otherId, ...middle }, { id: history[0].id, ...initial }],
+    });
+    await api.get('/auth/profile').auth(studentToken, auth).expect(200).expect(({ body }) => {
+      assert.equal(body.measurements, undefined);
+    });
+    await api.put(profileUrl).auth(trainer, auth).send({ show_measurements: false }).expect(200);
+    await api.get(ownHistory).auth(studentToken, auth).expect(403);
+    await api.get(historyUrl).auth(trainer, auth).expect(200).expect(({ body }) => assert.equal(body.data.length, 3));
+  });
 });

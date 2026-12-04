@@ -1,4 +1,5 @@
 import { StudentAnamnesisInput } from '@src/students/input/student-anamnesis.input';
+import { StudentMeasurementInput } from '@src/students/input/student-measurement.input';
 
 export interface StudentDto {
   name: string;
@@ -15,4 +16,6 @@ export interface StudentDto {
   show_workout_timer?: boolean;
   show_anamnesis?: boolean;
   anamnesis?: StudentAnamnesisInput;
+  show_measurements?: boolean;
+  initial_measurement?: StudentMeasurementInput;
 }

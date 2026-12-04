@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { UserRepository } from '../@infra/repository/user/user.repository';
 import { StudentDto } from './dtos/student.dto';
 import EncryptPassword from '@src/@infra/encrypt/encrypt.interface';
@@ -14,6 +15,8 @@ import { isCheckoutLocked } from './personal-checkout';
 import { activeSubscriptionId } from './personal-plan-trial';
 import { StudentAnamnesisInput } from '@src/students/input/student-anamnesis.input';
 import { prepareStudentAnamnesis, StudentAnamnesis } from '@src/students/student-anamnesis';
+import { StudentMeasurementInput } from '@src/students/input/student-measurement.input';
+import { prepareStudentMeasurement, StudentMeasurement } from '@src/students/student-measurement';
 
 @Injectable()
 export class UsersService {
@@ -70,11 +73,12 @@ export class UsersService {
       throw new BadRequestException(`Limite de ${subscription.max_students} ${resource} do plano ${subscription.name} atingido.`);
     }
 
-    const { anamnesis, ...profile } = data;
+    const { anamnesis, initial_measurement, ...profile } = data;
     return this.createUser({
       ...profile,
       type: USER_TYPE.STUDENT,
       ...(anamnesis && { anamnesis: prepareStudentAnamnesis(anamnesis) }),
+      ...(initial_measurement && { measurements: [prepareStudentMeasurement(randomUUID(), initial_measurement)] }),
     });
   }
 
@@ -96,6 +100,30 @@ export class UsersService {
     const student = await this.repository.findStudentAnamnesis(studentId, { show_anamnesis: true, blocked: false });
     if (!student) throw new ForbiddenException('Seu personal ainda não liberou o acesso à anamnese.');
     return student.anamnesis ?? null;
+  }
+
+  async getStudentMeasurements(studentId: string, personalId: string): Promise<StudentMeasurement[]> {
+    const student = await this.repository.findStudentMeasurements(studentId, { personal_id: personalId });
+    if (!student) throw new NotFoundException('Aluno não encontrado.');
+    return this.sortMeasurements(student.measurements);
+  }
+
+  async getOwnMeasurements(studentId: string): Promise<StudentMeasurement[]> {
+    const student = await this.repository.findStudentMeasurements(studentId, { show_measurements: true, blocked: false });
+    if (!student) throw new ForbiddenException('Seu personal ainda não liberou o acesso às medidas.');
+    return this.sortMeasurements(student.measurements);
+  }
+
+  async saveStudentMeasurement(studentId: string, personalId: string, measurementId: string, input: StudentMeasurementInput): Promise<StudentMeasurement> {
+    const measurement = prepareStudentMeasurement(measurementId, input);
+    if (!(await this.repository.saveStudentMeasurement(studentId, personalId, measurement))) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+    return measurement;
+  }
+
+  private sortMeasurements(history: StudentMeasurement[] = []): StudentMeasurement[] {
+    return history.reverse().sort((a, b) => b.measured_on.localeCompare(a.measured_on));
   }
 
   async createPersonal(data: PersonalDto, assignedByAdmin = true): Promise<User> {

@@ -6,8 +6,10 @@ import { StudentDto } from '../../../users/dtos/student.dto';
 import { ObjectId } from 'mongodb';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { StudentAnamnesis } from '@src/students/student-anamnesis';
+import { StudentMeasurement } from '@src/students/student-measurement';
 
 type StudentAnamnesisAccess = { personal_id: string } | { show_anamnesis: true; blocked: false };
+type StudentMeasurementsAccess = { personal_id: string } | { show_measurements: true; blocked: false };
 
 type UserUpdate = Partial<Pick<User, 'name' | 'email' | 'phone' | 'password' | 'blocked' |
   'subscription_id' | 'pending_subscription_id' | 'subscription_trial' | 'initial_plan_assigned' | 'payment_checkout'>>;
@@ -17,7 +19,10 @@ export class UserRepository {
 
   constructor(@InjectModel(User.name) private model: Model<User>) {}
   
-  async create(dto: Omit<StudentDto, 'anamnesis'> & { anamnesis?: StudentAnamnesis }): Promise<User> {
+  async create(dto: Omit<StudentDto, 'anamnesis' | 'initial_measurement'> & {
+    anamnesis?: StudentAnamnesis;
+    measurements?: StudentMeasurement[];
+  }): Promise<User> {
     await this.model.init();
     const userCreated = new this.model({
       _id: new ObjectId(),
@@ -116,6 +121,42 @@ export class UserRepository {
     const result = await this.model.updateOne({
       _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
     }, { $set: { anamnesis } }).exec();
+    return result.matchedCount === 1;
+  }
+
+  findStudentMeasurements(id: string, access: StudentMeasurementsAccess) {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    return this.model.findOne({
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, ...access,
+    }, { measurements: 1, _id: 0 }).lean().exec();
+  }
+
+  async saveStudentMeasurement(id: string, personalId: string, measurement: StudentMeasurement): Promise<boolean> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
+    const entry = { $literal: measurement };
+    const result = await this.model.updateOne({
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+    }, [{
+      $set: {
+        measurements: {
+          $let: {
+            vars: { history: { $ifNull: ['$measurements', []] } },
+            in: {
+              $cond: [
+                { $in: [measurement.id, '$$history.id'] },
+                {
+                  $map: {
+                    input: '$$history', as: 'record',
+                    in: { $cond: [{ $eq: ['$$record.id', measurement.id] }, entry, '$$record'] },
+                  },
+                },
+                { $concatArrays: ['$$history', [entry]] },
+              ],
+            },
+          },
+        },
+      },
+    }]).exec();
     return result.matchedCount === 1;
   }
 

@@ -4,6 +4,8 @@ import { USER_TYPE } from '@src/users/enum/user.type';
 import { PersonalCheckout } from '@src/users/personal-checkout';
 import { PersonalPlanTrial } from '@src/users/personal-plan-trial';
 import { StudentAnamnesis } from '@src/students/student-anamnesis';
+import { StudentMeasurement } from '@src/students/student-measurement';
+import { measurementBounds, measurementFields } from '@src/students/input/student-measurement.input';
 
 const checkoutSchema = new mongoose.Schema<PersonalCheckout>({
   reference: { type: String, required: true },
@@ -32,6 +34,12 @@ const anamnesisSchema = new mongoose.Schema<StudentAnamnesis>({
   additional_notes: String,
   updated_at: { type: Date, required: true },
 }, { _id: false });
+
+const measurementSchema = new mongoose.Schema<StudentMeasurement>({
+  id: { type: String, required: true },
+  measured_on: { type: String, required: true },
+  ...Object.fromEntries(measurementFields.map((field) => [field, { type: Number, ...measurementBounds }])),
+}, { _id: false, id: false });
 
 @Schema()
 export class User extends Document {
@@ -94,6 +102,12 @@ export class User extends Document {
 
   @Prop({ type: anamnesisSchema, select: false })
   anamnesis?: StudentAnamnesis;
+
+  @Prop({ default: false })
+  show_measurements?: boolean;
+
+  @Prop({ type: [measurementSchema], select: false, default: undefined })
+  measurements?: StudentMeasurement[];
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

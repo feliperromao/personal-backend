@@ -51,4 +51,8 @@ export class UpdateSudentInput {
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   show_anamnesis?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  show_measurements?: boolean;
 }
