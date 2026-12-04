@@ -77,6 +77,9 @@ describe('UsersService', () => {
       max_students: 100,
       max_exercises: 100,
       max_training: 100,
+      unlimited_students: false,
+      unlimited_exercises: false,
+      unlimited_training: false,
       price_brl: 49.9,
     });
     repository = module.get<UserRepository>(UserRepository);

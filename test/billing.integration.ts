@@ -412,4 +412,58 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     assert.match((await createStudent(4).expect(400)).body.message, /2 alunos/);
     await removeTemporary().expect(200);
   });
+
+  await t.test('cadastro e catálogo aplicam a opção ilimitada por recurso', async () => {
+    const initialPlan = {
+      name: 'Plano com limites flexíveis', price_brl: 0,
+      unlimited_students: true, max_exercises: 1, unlimited_training: true,
+    };
+    const addPlan = () => api.post('/subscriptions').auth(admin.access_token, { type: 'bearer' });
+    await addPlan().send({ ...initialPlan, unlimited_students: 'true' }).expect(400);
+    await addPlan().send({ ...initialPlan, max_exercises: undefined }).expect(400);
+    const { body: plan } = await addPlan().send(initialPlan).expect(201);
+    assert.equal(plan.unlimited_students, true);
+    assert.equal(plan.unlimited_exercises, false);
+    assert.equal(plan.unlimited_training, true);
+    const publicPlan = async () => {
+      const { body } = await api.get('/billing/plans').expect(200);
+      return body.find(({ id }: { id: string }) => id === plan.id);
+    };
+    assert.deepEqual(await publicPlan(), plan);
+
+    const { body: personal } = await register('flexible-limits@example.com', plan.id).expect(201);
+    const create = (path: string) => api.post(path).auth(personal.access_token, { type: 'bearer' });
+    const createStudent = (number: number) => create('/students').send({
+      name: `Aluno ${number}`, email: `flexible-student-${number}@example.com`, phone: '85999999999',
+      password: 'password-test', confirm_password: 'password-test', birthdate: '2000-01-01',
+      weight: 70, height: 170, monthly_value_brl: 0, blocked: false,
+    });
+    const createExercise = (name: string) => create('/exercises').send({ name, type: 'Peito', rest: 60, series: 3 });
+    const createTraining = (name: string) => create('/trainings').send({ name, show_to_student: false, exercises: [] });
+
+    await createStudent(1).expect(201);
+    await createStudent(2).expect(201);
+    await createExercise('Supino').expect(201);
+    assert.match((await createExercise('Flexão').expect(400)).body.message, /Limite de 1 exercício/);
+    const { body: training } = await createTraining('Treino A').expect(201);
+    await createTraining('Treino B').expect(201);
+    const copy = () => create(`/trainings/${training.data.id}/copy`).send({});
+    await copy().expect(201);
+
+    const { body: updated } = await api.put(`/subscriptions/${plan.id}`).auth(admin.access_token, { type: 'bearer' }).send({
+      name: plan.name, price_brl: 0,
+      max_students: 1, unlimited_students: false,
+      unlimited_exercises: true,
+      max_training: 1, unlimited_training: false,
+    }).expect(200);
+    assert.equal(updated.unlimited_students, false);
+    assert.equal(updated.unlimited_exercises, true);
+    assert.equal(updated.unlimited_training, false);
+    assert.equal(updated.max_exercises, 1);
+    assert.deepEqual(await publicPlan(), updated);
+    await createExercise('Flexão').expect(201);
+    assert.match((await createStudent(3).expect(400)).body.message, /Limite de 1 aluno/);
+    assert.match((await createTraining('Treino C').expect(400)).body.message, /Limite de 1 treino/);
+    assert.match((await copy().expect(400)).body.message, /Limite de 1 treino/);
+  });
 });

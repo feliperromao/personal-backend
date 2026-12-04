@@ -52,11 +52,8 @@ export class TrainingsService {
   }
 
   async create(data: CreateTrainingInput): Promise<Training> {
-    const [totalTrainings, subscription] = await Promise.all([
-      this.repository.countByPersonal(data.personal_id),
-      this.usersService.getSubscriptionLimits(data.personal_id),
-    ]);
-    if (totalTrainings >= subscription.max_training) {
+    const subscription = await this.usersService.getSubscriptionLimits(data.personal_id);
+    if (!subscription.unlimited_training && await this.repository.countByPersonal(data.personal_id) >= subscription.max_training) {
       const resource = subscription.max_training === 1 ? 'treino' : 'treinos';
       throw new BadRequestException(`Limite de ${subscription.max_training} ${resource} do plano ${subscription.name} atingido.`);
     }

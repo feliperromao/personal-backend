@@ -153,6 +153,7 @@ describe('TrainingsService', () => {
     jest.mocked(usersService.getSubscriptionLimits).mockResolvedValueOnce({
       id: 'plan-1', name: 'Teste', max_students: 100,
       max_exercises: 100, max_training: 1, price_brl: 49.9,
+      unlimited_students: false, unlimited_exercises: false, unlimited_training: false,
     });
 
     await expect(service.copy(original.id, original.personal_id)).rejects.toThrow('Limite de 1 treino');

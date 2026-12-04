@@ -65,10 +65,9 @@ export class UsersService {
       throw new BadRequestException("Senhas invalidas");
     }
 
-    const totalStudents = await this.repository.countStudents(data.personal_id);
     const subscription = await this.getSubscriptionLimits(data.personal_id);
 
-    if (totalStudents >= subscription.max_students) {
+    if (!subscription.unlimited_students && await this.repository.countStudents(data.personal_id) >= subscription.max_students) {
       const resource = subscription.max_students === 1 ? 'aluno' : 'alunos';
       throw new BadRequestException(`Limite de ${subscription.max_students} ${resource} do plano ${subscription.name} atingido.`);
     }

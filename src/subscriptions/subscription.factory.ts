@@ -10,6 +10,9 @@ export default class SubscriptionFactory {
       max_students: model.max_students,
       max_exercises: model.max_exercises,
       max_training: model.max_training,
+      unlimited_students: model.unlimited_students === true,
+      unlimited_exercises: model.unlimited_exercises === true,
+      unlimited_training: model.unlimited_training === true,
       price_brl: model.price_brl,
     }
   }

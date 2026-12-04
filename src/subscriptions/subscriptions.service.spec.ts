@@ -31,7 +31,10 @@ describe('SubscriptionsService', () => {
     repository.update.mockResolvedValue(document as never);
 
     await expect(service.update('plan-1', { name: 'Pro', max_students: 20, max_exercises: 100, max_training: 40, price_brl: 89.9 }))
-      .resolves.toEqual({ id: 'plan-1', name: 'Pro', max_students: 20, max_exercises: 100, max_training: 40, price_brl: 89.9 });
+      .resolves.toEqual({
+        id: 'plan-1', name: 'Pro', max_students: 20, max_exercises: 100, max_training: 40, price_brl: 89.9,
+        unlimited_students: false, unlimited_exercises: false, unlimited_training: false,
+      });
   });
 
   it('reports a missing subscription plan', async () => {

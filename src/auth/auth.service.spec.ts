@@ -87,6 +87,7 @@ describe('AuthService', () => {
       id: '507f1f77bcf86cd799439011',
       name: 'Teste', max_students: 100, max_exercises: 100,
       max_training: 100, price_brl: 49.9,
+      unlimited_students: false, unlimited_exercises: false, unlimited_training: false,
     });
     repository = module.get<UserRepository>(UserRepository);
     model = module.get<Model<User>>(getModelToken('User'));
