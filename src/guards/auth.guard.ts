@@ -49,7 +49,12 @@ export class AuthGuard implements CanActivate {
       throw new HttpException('Ative seu plano para acessar o aplicativo.', HttpStatus.PAYMENT_REQUIRED);
     }
 
-    request['user'] = { id: user.id, name: user.name, type: user.type };
+    request['user'] = {
+      id: user.id,
+      name: user.name,
+      type: user.type,
+      ...(user.type === USER_TYPE.STUDENT && { show_workout_timer: user.show_workout_timer === true }),
+    };
     request.headers['user_id'] = user.id;
     return true;
   }

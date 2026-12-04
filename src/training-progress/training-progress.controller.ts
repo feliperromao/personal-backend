@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { Roles } from '@src/guards/roles.decorator';
 import { RolesGuard } from '@src/guards/roles.guard';
 import { TrainingProgressService } from '@src/training-progress/training-progress.service';
@@ -31,8 +31,12 @@ export class TrainingProgressController {
   }
 
   @Get('/current')
+  @Header('Cache-Control', 'no-store')
   async getCurrentTraining(@Req() request: Request) {
-    return await this.trainingProgressService.getCurrentTraining(request['user'].id)
+    const user = request['user'];
+    const progress = await this.trainingProgressService.getCurrentTraining(user.id);
+    if (!progress || user.type !== USER_TYPE.STUDENT) return progress;
+    return { ...progress, show_workout_timer: user.show_workout_timer };
   }
 
   @Get('/weekly-activity')

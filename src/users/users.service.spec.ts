@@ -191,6 +191,24 @@ describe('UsersService', () => {
     expect(userUpdated.type).toBe(USER_TYPE.STUDENT);
   })
 
+  it('persists the workout timer preference and preserves it when an update omits it', async () => {
+    const student = await service.createStudent({
+      ...studentData(),
+      email: 'workout-timer@example.com',
+      show_workout_timer: true,
+    });
+    expect((await service.findById(student.id)).show_workout_timer).toBe(true);
+
+    const identity = { id: student.id, personal_id: student.personal_id };
+    await service.updateStudents({ ...identity, name: 'Student Timer' });
+    expect((await service.getByPersonal(student.personal_id)).data).toContainEqual(
+      expect.objectContaining({ id: student.id, show_workout_timer: true }),
+    );
+
+    await service.updateStudents({ ...identity, show_workout_timer: false });
+    expect((await service.findById(student.id)).show_workout_timer).toBe(false);
+  });
+
   it("should delete user", async () => {
     const user = await service.createStudent({
       email: "student_test@mail.com",

@@ -49,8 +49,15 @@ export class TrainingProgressService {
     }
     const exerciseIds = (trainingEntity.exercises || []).map((exercise) => exercise.id);
     const lastLoads = await this.repository.findLastLoadsByExecutor(executorId, executorType, exerciseIds);
-    const model = await this.repository.startTraining(trainingEntity, executorId, executorType, lastLoads);
-    return TrainingProgressFactory.create(model)
+    try {
+      const model = await this.repository.startTraining(trainingEntity, executorId, executorType, lastLoads);
+      return TrainingProgressFactory.create(model);
+    } catch (error) {
+      if (error.code === 11000 && error.keyPattern?.active_executor_id) {
+        throw new BadRequestException('There is already a training in progress');
+      }
+      throw error;
+    }
   }
 
   async finishTraining(id: string, status: FINISH_STATUS, executorId: string, feedback: string = null): Promise<TrainingProgress> {
@@ -128,11 +135,11 @@ export class TrainingProgressService {
   }
 
   async cancelTraining(id: string, executorId: string): Promise<boolean> {
-    const training = await this.repository.findByIdForExecutor(id, executorId);
-    if (!training) {
+    const canceled = await this.repository.cancelTraining(id, executorId);
+    if (!canceled) {
       throw new NotFoundException(`TrainingProgress not found (id: ${id})`);
-    };
-    return await this.repository.delete(id);
+    }
+    return canceled;
   }
 
   private ensureCanExecute(training: Training, executorId: string, executorType: USER_TYPE) {

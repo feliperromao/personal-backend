@@ -45,6 +45,9 @@ export class TrainingProgress extends Document {
   @Prop({ required: false })
   executor_id?: string;
 
+  @Prop()
+  active_executor_id?: string;
+
   @Prop({ required: false, enum: USER_TYPE })
   executor_type?: USER_TYPE;
 
@@ -77,3 +80,4 @@ export const TrainingProgressSchema = SchemaFactory.createForClass(TrainingProgr
 
 TrainingProgressSchema.index({ executor_id: 1, finished_at: -1 });
 TrainingProgressSchema.index({ student_id: 1, finished_at: -1 });
+TrainingProgressSchema.index({ active_executor_id: 1 }, { unique: true, sparse: true });

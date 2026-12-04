@@ -72,6 +72,9 @@ export class User extends Document {
 
   @Prop({ required: false })
   monthly_value_brl: number;
+
+  @Prop({ default: false })
+  show_workout_timer?: boolean;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

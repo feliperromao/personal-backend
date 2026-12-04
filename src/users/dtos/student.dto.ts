@@ -10,4 +10,5 @@ export interface StudentDto {
   height: number;
   blocked: boolean;
   monthly_value_brl: number;
+  show_workout_timer?: boolean;
 }

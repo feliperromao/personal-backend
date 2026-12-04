@@ -476,5 +476,51 @@ describe('TrainingProgressService', () => {
     const trainingProgress = await service.startTraining(training.id, "123", USER_TYPE.STUDENT);
     const canceled = await service.cancelTraining(trainingProgress.id, "123");
     expect(canceled).toBeTruthy();
-  })
+    expect(await service.getCurrentTraining("123")).toBeNull();
+    await expect(service.startTraining(training.id, "123", USER_TYPE.STUDENT)).resolves.toMatchObject({
+      training_id: training.id,
+    });
+  });
+
+  it('cancels all legacy copies of the same active workout and preserves other executions', async () => {
+    const started_at = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+    const workout = { training_id: 'training-1', name: 'Treino A', student_id: 'student-1', personal_id: 'personal-1', started_at };
+    const [selected, duplicate, completed, otherExecutor] = await model.create([
+      { ...workout, _id: new Types.ObjectId() },
+      { ...workout, _id: new Types.ObjectId(), executor_id: workout.student_id },
+      { ...workout, _id: new Types.ObjectId(), finished_at: new Date() },
+      { ...workout, _id: new Types.ObjectId(), executor_id: workout.personal_id },
+    ]);
+
+    await expect(service.cancelTraining(selected.id, workout.student_id)).resolves.toBe(true);
+    expect(await service.getCurrentTraining(workout.student_id)).toBeNull();
+    expect(await model.findById(duplicate._id)).toBeNull();
+    expect((await service.getCurrentTraining(workout.personal_id)).id).toBe(otherExecutor.id);
+    await expect(service.cancelTraining(completed.id, workout.student_id)).rejects.toThrow('TrainingProgress not found');
+    expect((await model.findById(completed._id)).finished_at).toEqual(completed.finished_at);
+  });
+
+  it('allows only one concurrent workout start per executor and releases it on finish', async () => {
+    const executor = 'student-1';
+    const workout = { name: 'Treino A', show_to_student: true, student_id: executor, personal_id: 'personal-1', exercises: [] };
+    const firstTraining = await trainingRepository.create(workout);
+    const secondTraining = await trainingRepository.create({ ...workout, name: 'Treino B' });
+
+    const results = await Promise.allSettled([
+      service.startTraining(firstTraining.id, executor, USER_TYPE.STUDENT),
+      service.startTraining(secondTraining.id, executor, USER_TYPE.STUDENT),
+    ]);
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results).toContainEqual(expect.objectContaining({
+      status: 'rejected',
+      reason: expect.objectContaining({ message: 'There is already a training in progress' }),
+    }));
+
+    const current = await service.getCurrentTraining(executor);
+    expect(await model.countDocuments({ executor_id: executor })).toBe(1);
+    await service.finishTraining(current.id, FINISH_STATUS.MODERADA, executor);
+    await expect(service.startTraining(secondTraining.id, executor, USER_TYPE.STUDENT)).resolves.toMatchObject({
+      training_id: secondTraining.id,
+    });
+  });
 });

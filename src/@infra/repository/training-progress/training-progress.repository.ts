@@ -10,13 +10,7 @@ export default class TrainingProgressRepository {
   constructor(@InjectModel(TrainingProgress.name) private model: Model<TrainingProgress>) { }
   
   async getCurrentTraining(executor_id: string): Promise<TrainingProgress> {
-    return await this.model.findOne({
-      $or: [
-        { executor_id },
-        { executor_id: { $exists: false }, student_id: executor_id },
-      ],
-      finished_at: { $exists: false }
-    })
+    return await this.model.findOne(this.activeExecutions(executor_id)).exec();
   }
 
   async startTraining(
@@ -25,6 +19,7 @@ export default class TrainingProgressRepository {
     executor_type: USER_TYPE,
     last_loads: Record<string, number> = {},
   ): Promise<TrainingProgress> {
+    await this.model.init();
     const training_id = training.id
     const currentTraining = {
       _id: new ObjectId(),
@@ -34,6 +29,7 @@ export default class TrainingProgressRepository {
       student_id: training.student_id,
       personal_id: training.personal_id,
       executor_id,
+      active_executor_id: executor_id,
       executor_type,
       exercises: training.exercises,
       exercise_groups: training.exercise_groups,
@@ -90,38 +86,22 @@ export default class TrainingProgressRepository {
       finish_feedback: feedback,
       finish_status: status
     };
-    return await this.model.findOneAndUpdate({
-      _id: new mongoose.Types.ObjectId(id),
-      $or: [
-        { executor_id },
-        { executor_id: { $exists: false }, student_id: executor_id },
-      ],
-      finished_at: { $exists: false }
-    }, data, { new: true }).exec();
+    return await this.model.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(id), ...this.activeExecutions(executor_id) },
+      { $set: data, $unset: { active_executor_id: 1 } },
+      { new: true },
+    ).exec();
   }
 
   async findById(id: string): Promise<TrainingProgress> {
     return await this.model.findOne({_id: new mongoose.Types.ObjectId(id)}).exec();
   }
 
-  async findByIdForExecutor(id: string, executor_id: string): Promise<TrainingProgress> {
-    return await this.model.findOne({
-      _id: new mongoose.Types.ObjectId(id),
-      $or: [
-        { executor_id },
-        { executor_id: { $exists: false }, student_id: executor_id },
-      ],
-    }).exec();
-  }
-
   async findActiveByIdForExecutor(id: string, executor_id: string): Promise<TrainingProgress> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return await this.model.findOne({
       _id: new mongoose.Types.ObjectId(id),
-      $or: [
-        { executor_id },
-        { executor_id: { $exists: false }, student_id: executor_id },
-      ],
-      finished_at: { $exists: false }
+      ...this.activeExecutions(executor_id),
     }).exec();
   }
 
@@ -198,8 +178,29 @@ export default class TrainingProgressRepository {
     return progress;
   }
 
-  async delete(id: string): Promise<boolean> {
-    const result = await this.model.findByIdAndDelete(new mongoose.Types.ObjectId(id));
-    return !!result;
+  async cancelTraining(id: string, executor_id: string): Promise<boolean> {
+    const progress = await this.findActiveByIdForExecutor(id, executor_id);
+    if (!progress) return false;
+
+    const result = await this.model.deleteMany({
+      training_id: progress.training_id,
+      ...this.activeExecutions(executor_id),
+      // Legacy executions created before the unique index may have duplicate active records.
+      $and: [{ $or: [
+        { _id: progress._id },
+        { active_executor_id: { $exists: false } },
+      ] }],
+    }).exec();
+    return result.deletedCount > 0;
+  }
+
+  private activeExecutions(executor_id: string) {
+    return {
+      $or: [
+        { executor_id },
+        { executor_id: { $exists: false }, student_id: executor_id },
+      ],
+      finished_at: { $exists: false },
+    };
   }
 }

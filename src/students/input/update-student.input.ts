@@ -1,4 +1,4 @@
-import { IsString, MinLength, IsEmail, IsNumber, IsBoolean, IsOptional } from 'class-validator';
+import { IsString, MinLength, IsEmail, IsNumber, IsBoolean, IsOptional, ValidateIf } from 'class-validator';
 
 export class UpdateSudentInput {
   @IsString()
@@ -43,4 +43,8 @@ export class UpdateSudentInput {
   @IsBoolean()
   @IsOptional()
   blocked?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  show_workout_timer?: boolean;
 }
