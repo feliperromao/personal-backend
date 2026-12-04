@@ -1,3 +1,5 @@
+import { StudentAnamnesisInput } from '@src/students/input/student-anamnesis.input';
+
 export interface StudentDto {
   name: string;
   email: string;
@@ -11,4 +13,6 @@ export interface StudentDto {
   blocked: boolean;
   monthly_value_brl: number;
   show_workout_timer?: boolean;
+  show_anamnesis?: boolean;
+  anamnesis?: StudentAnamnesisInput;
 }

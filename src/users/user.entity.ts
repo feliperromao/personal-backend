@@ -13,6 +13,7 @@ export class User {
   pending_subscription_id?: string;
   subscription_trial?: PersonalPlanTrial;
   show_workout_timer?: boolean;
+  show_anamnesis?: boolean;
 }
 
 export class Student extends User {

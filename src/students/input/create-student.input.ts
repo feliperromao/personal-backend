@@ -1,4 +1,6 @@
-import { IsString, MinLength, IsEmail, IsNumber, IsBoolean, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsString, MinLength, IsEmail, IsNumber, IsBoolean, IsObject, ValidateIf, ValidateNested } from 'class-validator';
+import { StudentAnamnesisInput } from './student-anamnesis.input';
 
 export class CreateSudentInput {
   @IsString()
@@ -37,4 +39,14 @@ export class CreateSudentInput {
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   show_workout_timer?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  show_anamnesis?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => StudentAnamnesisInput)
+  anamnesis?: StudentAnamnesisInput;
 }

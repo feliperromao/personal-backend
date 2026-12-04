@@ -5,6 +5,9 @@ import { User } from '../../models/user/mongoose/user.model';
 import { StudentDto } from '../../../users/dtos/student.dto';
 import { ObjectId } from 'mongodb';
 import { USER_TYPE } from '@src/users/enum/user.type';
+import { StudentAnamnesis } from '@src/students/student-anamnesis';
+
+type StudentAnamnesisAccess = { personal_id: string } | { show_anamnesis: true; blocked: false };
 
 type UserUpdate = Partial<Pick<User, 'name' | 'email' | 'phone' | 'password' | 'blocked' |
   'subscription_id' | 'pending_subscription_id' | 'subscription_trial' | 'initial_plan_assigned' | 'payment_checkout'>>;
@@ -14,7 +17,7 @@ export class UserRepository {
 
   constructor(@InjectModel(User.name) private model: Model<User>) {}
   
-  async create(dto: StudentDto): Promise<User> {
+  async create(dto: Omit<StudentDto, 'anamnesis'> & { anamnesis?: StudentAnamnesis }): Promise<User> {
     await this.model.init();
     const userCreated = new this.model({
       _id: new ObjectId(),
@@ -99,6 +102,21 @@ export class UserRepository {
     return this.model.findOneAndUpdate({
       _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
     }, data, { new: true }).exec();
+  }
+
+  findStudentAnamnesis(id: string, access: StudentAnamnesisAccess) {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    return this.model.findOne({
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, ...access,
+    }, { anamnesis: 1, _id: 0 }).lean().exec();
+  }
+
+  async saveStudentAnamnesis(id: string, personalId: string, anamnesis: StudentAnamnesis): Promise<boolean> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
+    const result = await this.model.updateOne({
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+    }, { $set: { anamnesis } }).exec();
+    return result.matchedCount === 1;
   }
 
   findPersonalByCheckout(provider: string, providerId: string): Promise<User | null> {

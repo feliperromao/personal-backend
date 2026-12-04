@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, Put, Query, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, Post, Put, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import type { Request } from 'express';
 import { AuthGuard } from '@src/guards/auth.guard';
 import { Roles } from '@src/guards/roles.decorator';
 import { RolesGuard } from '@src/guards/roles.guard';
@@ -9,6 +10,7 @@ import HttpLinks from '@src/@shared/http-controls/http-links';
 import SearchQueryDto from '@src/@shared/pagination/search-query.dto';
 import { CreateSudentInput } from './input/create-student.input';
 import { UpdateSudentInput } from './input/update-student.input';
+import { StudentAnamnesisInput } from './input/student-anamnesis.input';
 
 @Controller('students')
 @Roles(USER_TYPE.PERSONAL)
@@ -31,6 +33,36 @@ export class StudentsController {
   async listAllStudents(@Headers() headers: any) {
     const { user_id } = headers
     return await this.usersService.listAllByPersonal(user_id)
+  }
+
+  @Get('me/anamnesis/access')
+  @Roles(USER_TYPE.STUDENT)
+  @Header('Cache-Control', 'private, no-store')
+  getAnamnesisAccess(@Req() request: Request & { user: { show_anamnesis: boolean } }) {
+    return { show_anamnesis: request.user.show_anamnesis };
+  }
+
+  @Get('me/anamnesis')
+  @Roles(USER_TYPE.STUDENT)
+  @Header('Cache-Control', 'private, no-store')
+  async getOwnAnamnesis(@Headers('user_id') studentId: string) {
+    return { data: await this.usersService.getOwnAnamnesis(studentId) };
+  }
+
+  @Get(':id/anamnesis')
+  @Header('Cache-Control', 'private, no-store')
+  async getStudentAnamnesis(@Headers('user_id') personalId: string, @Param('id') id: string) {
+    return { data: await this.usersService.getStudentAnamnesis(id, personalId) };
+  }
+
+  @Put(':id/anamnesis')
+  @Header('Cache-Control', 'private, no-store')
+  async updateStudentAnamnesis(
+    @Headers('user_id') personalId: string,
+    @Param('id') id: string,
+    @Body() anamnesis: StudentAnamnesisInput,
+  ) {
+    return { data: await this.usersService.updateStudentAnamnesis(id, personalId, anamnesis) };
   }
 
   @Post("/")

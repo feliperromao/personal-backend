@@ -3,6 +3,7 @@ import mongoose, { Document } from 'mongoose';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { PersonalCheckout } from '@src/users/personal-checkout';
 import { PersonalPlanTrial } from '@src/users/personal-plan-trial';
+import { StudentAnamnesis } from '@src/students/student-anamnesis';
 
 const checkoutSchema = new mongoose.Schema<PersonalCheckout>({
   reference: { type: String, required: true },
@@ -18,6 +19,18 @@ const checkoutSchema = new mongoose.Schema<PersonalCheckout>({
 const planTrialSchema = new mongoose.Schema<PersonalPlanTrial>({
   subscription_id: { type: String, required: true },
   expires_at: { type: Date, required: true },
+}, { _id: false });
+
+const anamnesisSchema = new mongoose.Schema<StudentAnamnesis>({
+  goals: String,
+  exercise_history: String,
+  availability: String,
+  health_history: String,
+  pain_and_injuries: String,
+  medications_and_allergies: String,
+  lifestyle: String,
+  additional_notes: String,
+  updated_at: { type: Date, required: true },
 }, { _id: false });
 
 @Schema()
@@ -75,6 +88,12 @@ export class User extends Document {
 
   @Prop({ default: false })
   show_workout_timer?: boolean;
+
+  @Prop({ default: false })
+  show_anamnesis?: boolean;
+
+  @Prop({ type: anamnesisSchema, select: false })
+  anamnesis?: StudentAnamnesis;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);

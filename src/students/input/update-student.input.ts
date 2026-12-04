@@ -47,4 +47,8 @@ export class UpdateSudentInput {
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   show_workout_timer?: boolean;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  show_anamnesis?: boolean;
 }

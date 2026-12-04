@@ -21,6 +21,7 @@
     "test:e2e": "jest --detectOpenHandles --config ./test/jest-e2e.json",
     "test:billing": "node -r ts-node/register -r tsconfig-paths/register --test test/billing.integration.ts",
     "test:finance": "node -r ts-node/register -r tsconfig-paths/register --test test/finance.integration.ts",
+    "test:students": "node -r ts-node/register -r tsconfig-paths/register --test test/students-anamnesis.integration.ts",
     "seed": "node src/seed/seed.js"
   },
   "dependencies": {

@@ -12,6 +12,8 @@ import { Subscription } from '@src/subscriptions/subscription.entity';
 import SubscriptionFactory from '@src/subscriptions/subscription.factory';
 import { isCheckoutLocked } from './personal-checkout';
 import { activeSubscriptionId } from './personal-plan-trial';
+import { StudentAnamnesisInput } from '@src/students/input/student-anamnesis.input';
+import { prepareStudentAnamnesis, StudentAnamnesis } from '@src/students/student-anamnesis';
 
 @Injectable()
 export class UsersService {
@@ -68,10 +70,32 @@ export class UsersService {
       throw new BadRequestException(`Limite de ${subscription.max_students} ${resource} do plano ${subscription.name} atingido.`);
     }
 
-    return await this.createUser({
-      ...data,
-      type: USER_TYPE.STUDENT
+    const { anamnesis, ...profile } = data;
+    return this.createUser({
+      ...profile,
+      type: USER_TYPE.STUDENT,
+      ...(anamnesis && { anamnesis: prepareStudentAnamnesis(anamnesis) }),
     });
+  }
+
+  async getStudentAnamnesis(studentId: string, personalId: string): Promise<StudentAnamnesis | null> {
+    const student = await this.repository.findStudentAnamnesis(studentId, { personal_id: personalId });
+    if (!student) throw new NotFoundException('Aluno não encontrado.');
+    return student.anamnesis ?? null;
+  }
+
+  async updateStudentAnamnesis(studentId: string, personalId: string, input: StudentAnamnesisInput): Promise<StudentAnamnesis> {
+    const anamnesis = prepareStudentAnamnesis(input);
+    if (!(await this.repository.saveStudentAnamnesis(studentId, personalId, anamnesis))) {
+      throw new NotFoundException('Aluno não encontrado.');
+    }
+    return anamnesis;
+  }
+
+  async getOwnAnamnesis(studentId: string): Promise<StudentAnamnesis | null> {
+    const student = await this.repository.findStudentAnamnesis(studentId, { show_anamnesis: true, blocked: false });
+    if (!student) throw new ForbiddenException('Seu personal ainda não liberou o acesso à anamnese.');
+    return student.anamnesis ?? null;
   }
 
   async createPersonal(data: PersonalDto, assignedByAdmin = true): Promise<User> {

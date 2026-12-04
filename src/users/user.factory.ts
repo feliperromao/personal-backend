@@ -25,7 +25,10 @@ export class StudentFactory {
       phone: model.phone,
       weight: model.weight,
       monthly_value_brl: model.monthly_value_brl,
-      ...(model.type === USER_TYPE.STUDENT && { show_workout_timer: model.show_workout_timer === true }),
+      ...(model.type === USER_TYPE.STUDENT && {
+        show_workout_timer: model.show_workout_timer === true,
+        show_anamnesis: model.show_anamnesis === true,
+      }),
     }
   }
 }

@@ -53,7 +53,10 @@ export class AuthGuard implements CanActivate {
       id: user.id,
       name: user.name,
       type: user.type,
-      ...(user.type === USER_TYPE.STUDENT && { show_workout_timer: user.show_workout_timer === true }),
+      ...(user.type === USER_TYPE.STUDENT && {
+        show_workout_timer: user.show_workout_timer === true,
+        show_anamnesis: user.show_anamnesis === true,
+      }),
     };
     request.headers['user_id'] = user.id;
     return true;
