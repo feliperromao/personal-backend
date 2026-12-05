@@ -1,9 +1,15 @@
 import { IsOptional, IsString } from 'class-validator';
 
-export class EvolutionQueryDto {
+export class ReportSubjectQueryDto {
   @IsOptional()
   @IsString()
   student_id?: string;
+}
+
+export class EvolutionQueryDto extends ReportSubjectQueryDto {
+  @IsOptional()
+  @IsString()
+  training_id?: string;
 
   @IsOptional()
   @IsString()

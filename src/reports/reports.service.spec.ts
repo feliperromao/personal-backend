@@ -3,7 +3,7 @@ import { USER_TYPE } from '@src/users/enum/user.type';
 import { ReportsService } from './reports.service';
 
 describe('ReportsService', () => {
-  const repository = { findFinishedByExecutor: jest.fn() };
+  const repository = { findFinishedByExecutor: jest.fn(), deleteFinishedByExecutor: jest.fn() };
   const usersService = { findById: jest.fn() };
   let service: ReportsService;
 
@@ -52,6 +52,41 @@ describe('ReportsService', () => {
   it('prevents a personal from viewing another personal student', async () => {
     usersService.findById.mockResolvedValue({ id: 'student-2', name: 'Bia', type: USER_TYPE.STUDENT, personal_id: 'personal-2' });
     await expect(service.getEvolution('personal-1', USER_TYPE.PERSONAL, 'student-2')).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('returns all finished sessions and combines the workout and exercise filters', async () => {
+    usersService.findById.mockResolvedValue({ id: 'student-1', name: 'Ana', type: USER_TYPE.STUDENT });
+    repository.findFinishedByExecutor.mockResolvedValue([
+      execution('with-load', new Date('2026-10-01T10:00:00Z'), [20]),
+      execution('without-load', new Date('2026-10-02T10:00:00Z'), []),
+      { ...execution('other-training', new Date('2026-10-03T10:00:00Z'), [25]), training_id: 'training-2', name: 'Treino B' },
+    ]);
+
+    const unfiltered = await service.getEvolution('student-1', USER_TYPE.STUDENT, 'ignored-student');
+    expect(unfiltered.history.map((item) => item.progress_id)).toEqual(['other-training', 'without-load', 'with-load']);
+    expect(unfiltered.history[1]).toMatchObject({ completed_series: 0, exercises: [] });
+    expect(usersService.findById).toHaveBeenCalledWith('student-1');
+
+    const filtered = await service.getEvolution('student-1', USER_TYPE.STUDENT, undefined, 'exercise-1', 'training-1');
+    expect(filtered.trainings.map((item) => item.id)).toEqual(['training-1', 'training-2']);
+    expect(filtered.history.map((item) => item.progress_id)).toEqual(['with-load']);
+    expect(filtered.points.map((point) => point.max_load)).toEqual([20]);
+  });
+
+  it('only attempts to remove a finished execution within the selected personal or owned student', async () => {
+    repository.deleteFinishedByExecutor.mockResolvedValue(true);
+    usersService.findById.mockResolvedValue({ id: 'student-1', type: USER_TYPE.STUDENT, personal_id: 'another-personal' });
+    await expect(service.removeExecution('personal-1', 'progress-1', 'student-1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(repository.deleteFinishedByExecutor).not.toHaveBeenCalled();
+
+    usersService.findById.mockResolvedValue({ id: 'student-1', type: USER_TYPE.STUDENT, personal_id: 'personal-1' });
+    await service.removeExecution('personal-1', 'progress-1', 'student-1');
+    expect(repository.deleteFinishedByExecutor).toHaveBeenCalledWith('progress-1', 'student-1', USER_TYPE.STUDENT);
+
+    repository.deleteFinishedByExecutor.mockResolvedValue(false);
+    usersService.findById.mockResolvedValue({ id: 'personal-1', type: USER_TYPE.PERSONAL });
+    await expect(service.removeExecution('personal-1', 'progress-2')).rejects.toBeInstanceOf(NotFoundException);
+    expect(repository.deleteFinishedByExecutor).toHaveBeenCalledWith('progress-2', 'personal-1', USER_TYPE.PERSONAL);
   });
 
   function execution(id: string, finishedAt: Date, loads: number[]) {

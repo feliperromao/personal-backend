@@ -106,18 +106,20 @@ export default class TrainingProgressRepository {
   }
 
   async findFinishedByExecutor(executor_id: string, executor_type: USER_TYPE): Promise<TrainingProgress[]> {
-    const executorFilters: Record<string, unknown>[] = [
-      { executor_id, executor_type },
-      { executor_id, executor_type: { $exists: false } },
-    ];
-    if (executor_type === USER_TYPE.STUDENT) {
-      executorFilters.push({ executor_id: { $exists: false }, student_id: executor_id });
-    }
-
     return await this.model.find({
       finished_at: { $ne: null },
-      $or: executorFilters,
-    }).sort({ finished_at: 1, started_at: 1 }).exec();
+      ...this.executorScope(executor_id, executor_type),
+    }).sort({ finished_at: 1, started_at: 1, _id: 1 }).exec();
+  }
+
+  async deleteFinishedByExecutor(id: string, executor_id: string, executor_type: USER_TYPE): Promise<boolean> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
+    const result = await this.model.deleteOne({
+      _id: new mongoose.Types.ObjectId(id),
+      finished_at: { $ne: null },
+      ...this.executorScope(executor_id, executor_type),
+    }).exec();
+    return result.deletedCount === 1;
   }
 
   async findFinishedAtByExecutorBetween(
@@ -126,18 +128,10 @@ export default class TrainingProgressRepository {
     start: Date,
     end: Date,
   ): Promise<Date[]> {
-    const executorFilters: Record<string, unknown>[] = [
-      { executor_id, executor_type },
-      { executor_id, executor_type: { $exists: false } },
-    ];
-    if (executor_type === USER_TYPE.STUDENT) {
-      executorFilters.push({ executor_id: { $exists: false }, student_id: executor_id });
-    }
-
     const executions = await this.model.find({
       finished_at: { $gte: start, $lt: end },
       'completed_series.0': { $exists: true },
-      $or: executorFilters,
+      ...this.executorScope(executor_id, executor_type),
     }).select({ finished_at: 1 }).sort({ finished_at: 1 }).exec();
 
     return executions.map((execution) => execution.finished_at);
@@ -202,5 +196,16 @@ export default class TrainingProgressRepository {
       ],
       finished_at: { $exists: false },
     };
+  }
+
+  private executorScope(executor_id: string, executor_type: USER_TYPE) {
+    const executorFilters: Record<string, unknown>[] = [
+      { executor_id, executor_type },
+      { executor_id, executor_type: { $exists: false } },
+    ];
+    if (executor_type === USER_TYPE.STUDENT) {
+      executorFilters.push({ executor_id: { $exists: false }, student_id: executor_id });
+    }
+    return { $or: executorFilters };
   }
 }
