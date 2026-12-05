@@ -26,7 +26,7 @@ export class ExercisesController {
 
   @Get('/defaults')
   async getDefaultExercises() {
-    return await this.service.getDefaultExercises();
+    return await this.service.getActiveDefaultExercises();
   }
 
   @Post('/')

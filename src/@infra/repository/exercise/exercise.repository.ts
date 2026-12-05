@@ -25,13 +25,14 @@ export class ExerciseRepository {
     return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), personal_id: data.personal_id }, data, { new: true }).exec();
   }
 
-  async updateDefault(id: string, { name, type, instructions, video }: DefaultExerciseInput): Promise<Exercise> {
+  async updateDefault(id: string, { name, type, instructions, video, active }: DefaultExerciseInput): Promise<Exercise> {
     if (!mongoose.isObjectIdOrHexString(id)) return null;
     return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }, {
       $set: {
         name, type, personal_id: DEFAULT_EXERCISE_OWNER,
         ...(instructions ? { instructions } : {}),
         ...(video ? { video } : {}),
+        ...(active !== undefined ? { active } : {}),
       },
       $unset: {
         rest: 1, series: 1,
@@ -39,6 +40,15 @@ export class ExerciseRepository {
         ...(!video ? { video: 1 } : {}),
       },
     }, { new: true }).exec();
+  }
+
+  async updateDefaultStatus(id: string, active: boolean): Promise<Exercise> {
+    if (!mongoose.isObjectIdOrHexString(id)) return null;
+    return this.model.findOneAndUpdate(
+      { _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter },
+      { $set: { active } },
+      { new: true },
+    ).exec();
   }
 
   async getAllByPersonal(personal_id: string, search: string, exercise_type: string = '', page: number, limit: number) {
@@ -64,8 +74,9 @@ export class ExerciseRepository {
     return { total, data }
   }
 
-  async getDefaultExercises(): Promise<Exercise[]> {
-    return this.model.find(defaultExerciseFilter).sort({ name: 1, _id: 1 }).collation({ locale: 'pt', strength: 2 }).exec();
+  async getDefaultExercises(onlyActive = false): Promise<Exercise[]> {
+    const filter = onlyActive ? { ...defaultExerciseFilter, active: { $ne: false } } : defaultExerciseFilter;
+    return this.model.find(filter).sort({ name: 1, _id: 1 }).collation({ locale: 'pt', strength: 2 }).exec();
   }
 
   async countByPersonal(personal_id: string): Promise<number> {

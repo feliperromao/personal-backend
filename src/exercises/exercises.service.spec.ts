@@ -181,6 +181,7 @@ describe('ExercisesService', () => {
     await expect(service.update(catalog.id, { ...personalInput, name: 'Novo nome' })).rejects.toHaveProperty('status', 404);
     await expect(service.deleteDefault(personal.id)).rejects.toHaveProperty('status', 404);
     await expect(service.updateDefault(personal.id, { name: 'Novo nome', type: 'LEGS' })).rejects.toHaveProperty('status', 404);
+    await expect(service.updateDefaultStatus(personal.id, false)).rejects.toHaveProperty('status', 404);
 
     await service.updateDefault(catalog.id, { name: 'Agachamento com halteres', type: 'LEGS', instructions: 'Mantenha os pés apoiados.' });
     const updated = await service.updateDefault(catalog.id, { name: 'Agachamento com halteres', type: 'LEGS' });
@@ -189,11 +190,34 @@ describe('ExercisesService', () => {
     expect(await service.getDefaultExercises()).toEqual([]);
   });
 
+  it('lists only active catalog entries for selection and updates availability independently', async () => {
+    const active = await service.createDefault({ name: 'Agachamento', type: 'LEGS' });
+    const inactive = await service.createDefault({ name: 'Supino', type: 'CHEST', instructions: 'Controle a descida.', active: false });
+
+    expect(await service.getDefaultExercises()).toEqual([active, inactive]);
+    expect(await service.getActiveDefaultExercises()).toEqual([expect.objectContaining({ id: active.id })]);
+
+    const updated = await service.updateDefault(inactive.id, { name: 'Supino reto', type: 'CHEST', instructions: inactive.instructions });
+    expect(updated.active).toBe(false);
+    expect(await service.updateDefaultStatus(inactive.id, true)).toEqual({ ...updated, active: true });
+    expect(await service.getActiveDefaultExercises()).toEqual([
+      expect.objectContaining({ id: active.id }),
+      expect.objectContaining({ id: inactive.id }),
+    ]);
+
+    await service.updateDefault(active.id, { name: active.name, type: 'LEGS', active: false });
+    expect(await service.getActiveDefaultExercises()).toEqual([expect.objectContaining({ id: inactive.id })]);
+  });
+
   it('includes and updates legacy catalog entries without retaining prescription values', async () => {
     const id = new Types.ObjectId();
     await model.collection.insertOne({ _id: id, name: 'Remada', type: 'BACK', personal_id: '', rest: 60, series: 4 });
 
-    expect(await service.getDefaultExercises()).toEqual([expect.objectContaining({ id: id.toString(), name: 'Remada' })]);
+    expect(await service.getDefaultExercises()).toEqual([expect.objectContaining({ id: id.toString(), name: 'Remada', active: true })]);
+    expect(await service.getActiveDefaultExercises()).toEqual([expect.objectContaining({ id: id.toString() })]);
+    await service.updateDefaultStatus(id.toString(), false);
+    expect(await service.getActiveDefaultExercises()).toEqual([]);
+    expect(await model.findById(id).lean()).toMatchObject({ personal_id: '', rest: 60, series: 4, active: false });
     const updated = await service.updateDefault(id.toString(), { name: 'Remada sentada', type: 'BACK' });
     expect(updated).not.toHaveProperty('rest');
     expect(await model.findById(id).lean()).not.toHaveProperty('series');

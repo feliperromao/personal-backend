@@ -38,18 +38,29 @@ export class ExercisesService {
 
   async getDefaultExercises() {
     const exercises = await this.repository.getDefaultExercises();
+    return exercises.map(ExerciseFactory.createAdminDefault);
+  }
+
+  async getActiveDefaultExercises() {
+    const exercises = await this.repository.getDefaultExercises(true);
     return exercises.map(ExerciseFactory.createDefault);
   }
 
   async createDefault(data: DefaultExerciseInput) {
-    const exercise = await this.repository.create({ ...data, personal_id: DEFAULT_EXERCISE_OWNER });
-    return ExerciseFactory.createDefault(exercise);
+    const exercise = await this.repository.create({ ...data, active: data.active ?? true, personal_id: DEFAULT_EXERCISE_OWNER });
+    return ExerciseFactory.createAdminDefault(exercise);
   }
 
   async updateDefault(id: string, data: DefaultExerciseInput) {
     const exercise = await this.repository.updateDefault(id, data);
     if (!exercise) throw new NotFoundException('Exercício padrão não encontrado.');
-    return ExerciseFactory.createDefault(exercise);
+    return ExerciseFactory.createAdminDefault(exercise);
+  }
+
+  async updateDefaultStatus(id: string, active: boolean) {
+    const exercise = await this.repository.updateDefaultStatus(id, active);
+    if (!exercise) throw new NotFoundException('Exercício padrão não encontrado.');
+    return ExerciseFactory.createAdminDefault(exercise);
   }
 
   async delete(id: string, personalId: string): Promise<void> {

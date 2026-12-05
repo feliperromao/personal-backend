@@ -12,6 +12,10 @@ export default class ExerciseFactory {
     };
   }
 
+  static createAdminDefault(model: ExerciseMongoModel) {
+    return { ...ExerciseFactory.createDefault(model), active: model.active !== false };
+  }
+
   static create(model: ExerciseMongoModel): Exercise {
     return {
       ...this.createDefault(model),

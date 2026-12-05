@@ -24,6 +24,9 @@ export class Exercise extends Document {
   @Prop({ required: false })
   video: string;
 
+  @Prop()
+  active?: boolean;
+
   @Prop({ required: false })
   rest: number;
 
