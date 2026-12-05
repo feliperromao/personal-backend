@@ -39,6 +39,10 @@ export default class TrainingsRepository {
     return await this.model.find({ student_id, show_to_student: true });
   }
 
+  async getAllByStudentForPersonal(student_id: string, personal_id: string): Promise<Training[]> {
+    return await this.model.find({ student_id, personal_id });
+  }
+
   async countByPersonal(personal_id: string): Promise<number> {
     return await this.model.countDocuments({ personal_id }).exec();
   }

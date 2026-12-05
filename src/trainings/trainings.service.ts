@@ -31,6 +31,11 @@ export class TrainingsService {
     return items.map(item => TrainingFactory.create(item));
   }
 
+  async getAllByStudentForPersonal(studentId: string, personalId: string): Promise<Training[]> {
+    const items = await this.repository.getAllByStudentForPersonal(studentId, personalId);
+    return items.map(item => TrainingFactory.create(item));
+  }
+
   async getById(trainingId: string): Promise<Training> {
     const document = await this.repository.findById(trainingId);
     if (!document) {

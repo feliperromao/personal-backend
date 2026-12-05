@@ -60,7 +60,7 @@ export class TrainingsController {
   }
 
   @Get('/student/:student_id')
-  async listByStudent(@Param('student_id') student_id: string) {
-    return await this.service.getAllByStudent(student_id)
+  async listByStudent(@Param('student_id') studentId: string, @Headers('user_id') personalId: string) {
+    return await this.service.getAllByStudentForPersonal(studentId, personalId);
   }
 }

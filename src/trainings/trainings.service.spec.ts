@@ -116,6 +116,18 @@ describe('TrainingsService', () => {
     await expect(service.getById(original.id)).resolves.toEqual(original);
   });
 
+  it('lists drafts and published workouts in the student record only for their personal', async () => {
+    const input = getTrainingData();
+    const published = await service.create(input);
+    const draft = await service.create({ ...input, show_to_student: false });
+    await service.create({ ...input, student_id: 'other-student' });
+    await service.create({ ...input, personal_id: 'other-personal', show_to_student: false });
+
+    const managed = await service.getAllByStudentForPersonal(input.student_id, input.personal_id);
+    expect(managed.map(({ id }) => id).sort()).toEqual([published.id, draft.id].sort());
+    await expect(service.getAllByStudent(input.student_id)).resolves.toEqual([published]);
+  });
+
   it.each([false, true])('copies to another student with publication set to %s', async (published) => {
     const original = await service.create(getTrainingData());
     jest.mocked(usersService.findById).mockResolvedValueOnce({
