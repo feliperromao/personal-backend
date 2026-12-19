@@ -14,7 +14,8 @@ import multer = require('multer');
 import { lastValueFrom, Observable, of } from 'rxjs';
 
 const uploadDirectory = resolve('temp', 'exercise-videos');
-const maxFileBytes = 50 * 1024 * 1024;
+const maxFileMegabytes = 20;
+const maxFileBytes = maxFileMegabytes * 1024 * 1024;
 
 @Injectable()
 export class ExerciseVideoUploadInterceptor implements NestInterceptor {
@@ -31,15 +32,16 @@ export class ExerciseVideoUploadInterceptor implements NestInterceptor {
 
       const receiveVideo = multer({
         dest: directory,
-        limits: { fileSize: maxFileBytes, files: 1, fields: 5 },
+        // Allow the exact maximum even if the parser flags files at its limit.
+        limits: { fileSize: maxFileBytes + 1, files: 1, fields: 5 },
       }).single('video');
       const response = context.switchToHttp().getResponse<Response>();
       await new Promise<void>((resolveUpload, rejectUpload) => {
         receiveVideo(request, response, (error) => {
-          if (!error) return resolveUpload();
-          if (error.code === 'LIMIT_FILE_SIZE') {
-            return rejectUpload(new PayloadTooLargeException('O vídeo deve ter até 50 MB.'));
+          if (error?.code === 'LIMIT_FILE_SIZE' || (request.file?.size ?? 0) > maxFileBytes) {
+            return rejectUpload(new PayloadTooLargeException(`O vídeo deve ter até ${maxFileMegabytes} MB.`));
           }
+          if (!error) return resolveUpload();
           return rejectUpload(new BadRequestException('Não foi possível receber o vídeo. Selecione um arquivo e tente novamente.'));
         });
       });

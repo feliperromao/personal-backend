@@ -53,7 +53,7 @@ O contrato `PaymentProvider` em `src/billing/payment-provider.ts` define criaç�
 
 ## Vídeos dos exercícios padrão
 
-O upload de MP4 de até 50 MB fica em **Administração → Exercícios padrão**. Durante o upload, o backend grava o arquivo em `temp/exercise-videos/`, envia ao S3 por stream e apaga o temporário ao encerrar a requisição, inclusive em caso de erro. O MongoDB recebe o endereço do vídeo no CloudFront.
+O upload de MP4 de até 20 MB fica em **Administração → Exercícios padrão**. Durante o upload, o backend grava o arquivo em `temp/exercise-videos/`, envia ao S3 por stream e apaga o temporário ao encerrar a requisição, inclusive em caso de erro. O MongoDB recebe o endereço do vídeo no CloudFront.
 
 1. Crie um bucket S3 com o bloqueio de acesso público habilitado. Na distribuição do CloudFront, use o bucket como origem S3 e configure o Origin Access Control (OAC) para sempre assinar requisições. Conceda `s3:GetObject` em `exercise-videos/*` ao serviço CloudFront e limite a permissão pelo ARN da distribuição. Configure HTTPS para os visitantes. [Configuração do OAC na AWS](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html)
 2. Use uma credencial IAM com `s3:PutObject` e `s3:DeleteObject` limitados a `exercise-videos/*`. A exclusão é usada para desfazer um upload que não pôde ser registrado no catálogo.

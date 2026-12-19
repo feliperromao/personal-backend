@@ -131,10 +131,15 @@ describe('Exercise video upload', () => {
     expect(repository.create).not.toHaveBeenCalled();
   });
 
-  it('rejects videos above 50 MB before upload to S3', async () => {
-    const send = jest.spyOn(S3Client.prototype, 'send');
-    await upload(USER_TYPE.ADMIN, Buffer.alloc(50 * 1024 * 1024 + 1)).expect(413);
-    expect(send).not.toHaveBeenCalled();
+  it('accepts videos at 20 MB and rejects larger videos before upload to S3', async () => {
+    const send = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never);
+    const maxBytes = 20 * 1024 * 1024;
+    const video = Buffer.alloc(maxBytes + 1);
+    mp4.copy(video);
+
+    await upload(USER_TYPE.ADMIN, video.subarray(0, maxBytes)).expect(201);
+    await upload(USER_TYPE.ADMIN, video).expect(413);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('cleans the temporary directory after the client disconnects mid-upload', async () => {
