@@ -7,6 +7,7 @@ import { Model, Types } from 'mongoose';
 import { Exercise, ExerciseSchema } from '@src/@infra/models/exercise/mongoose/exercise.model';
 import { EXERCISE_TYPE } from './enum/exercise.type';
 import { UsersService } from '@src/users/users.service';
+import { ExerciseVideoStorage } from './exercise-video-storage.service';
 
 describe('ExercisesService', () => {
   let mongod: MongoMemoryServer;
@@ -29,6 +30,7 @@ describe('ExercisesService', () => {
       providers: [
         ExercisesService,
         ExerciseRepository,
+        ExerciseVideoStorage,
         {
           provide: UsersService,
           useValue: {
@@ -207,6 +209,18 @@ describe('ExercisesService', () => {
 
     await service.updateDefault(active.id, { name: active.name, type: 'LEGS', active: false });
     expect(await service.getActiveDefaultExercises()).toEqual([expect.objectContaining({ id: inactive.id })]);
+  });
+
+  it('preserves the current video on metadata edits and removes it on request', async () => {
+    const catalog = await service.createDefault({ name: 'Agachamento', type: 'LEGS' });
+    const id = new Types.ObjectId(catalog.id);
+    const video = 'https://example.com/exercise-videos/agachamento.mp4';
+    await model.updateOne({ _id: id }, { $set: { video } });
+
+    const fields = { name: 'Agachamento livre', type: 'LEGS' as const };
+    await expect(service.updateDefault(catalog.id, fields)).resolves.toMatchObject({ video });
+    await expect(service.updateDefault(catalog.id, { ...fields, remove_video: true })).resolves.toMatchObject({ video: undefined });
+    expect(await model.findById(id).lean()).not.toHaveProperty('video');
   });
 
   it('includes and updates legacy catalog entries without retaining prescription values', async () => {

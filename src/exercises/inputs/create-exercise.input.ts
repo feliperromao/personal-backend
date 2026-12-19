@@ -13,10 +13,6 @@ export class CreateExerciseInput {
   @IsOptional()
   instructions?: string;
 
-  @IsString()
-  @IsOptional()
-  video?: string;
-
   @IsNumber()
   rest: number;
 

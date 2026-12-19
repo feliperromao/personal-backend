@@ -4,6 +4,7 @@ import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/sub
 import TrainingsRepository from '@src/@infra/repository/trainings/training.repository';
 import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { ExercisesService } from '@src/exercises/exercises.service';
+import { ExerciseVideoStorage } from '@src/exercises/exercise-video-storage.service';
 import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
 import { TrainingsService } from '@src/trainings/trainings.service';
 import { UsersService } from '@src/users/users.service';
@@ -51,6 +52,7 @@ describe('Subscription resource limits', () => {
     const service = new ExercisesService(
       repository as unknown as ExerciseRepository,
       usersService as unknown as UsersService,
+      new ExerciseVideoStorage(),
     );
 
     await expect(service.create({

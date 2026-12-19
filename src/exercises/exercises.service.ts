@@ -1,17 +1,21 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ExerciseDto } from '@src/exercises/dtos/exercise.dto';
 import { ExerciseRepository } from '@src/@infra/repository/exercise/exercise.repository';
 import { DEFAULT_EXERCISE_OWNER } from '@src/@infra/models/exercise/mongoose/exercise.model';
 import { Exercise } from './exercise.entity';
 import ExerciseFactory from '@src/exercises/exercise.factory';
 import { UsersService } from '@src/users/users.service';
-import { DefaultExerciseInput } from './inputs/default-exercise.input';
+import { DefaultExerciseInput, UpdateDefaultExerciseInput } from './inputs/default-exercise.input';
+import { ExerciseVideoStorage } from './exercise-video-storage.service';
 
 @Injectable()
 export class ExercisesService {
+  private readonly logger = new Logger(ExercisesService.name);
+
   constructor(
     private readonly repository: ExerciseRepository,
     private readonly usersService: UsersService,
+    private readonly videoStorage: ExerciseVideoStorage,
   ) { }
 
   async create(exerciseData: ExerciseDto): Promise<Exercise> {
@@ -46,15 +50,38 @@ export class ExercisesService {
     return exercises.map(ExerciseFactory.createDefault);
   }
 
-  async createDefault(data: DefaultExerciseInput) {
-    const exercise = await this.repository.create({ ...data, active: data.active ?? true, personal_id: DEFAULT_EXERCISE_OWNER });
+  async createDefault(data: DefaultExerciseInput, file?: Express.Multer.File) {
+    const exercise = await this.saveWithVideo(file, (video) => this.repository.create({
+      ...data, video, active: data.active ?? true, personal_id: DEFAULT_EXERCISE_OWNER,
+    }));
     return ExerciseFactory.createAdminDefault(exercise);
   }
 
-  async updateDefault(id: string, data: DefaultExerciseInput) {
-    const exercise = await this.repository.updateDefault(id, data);
-    if (!exercise) throw new NotFoundException('Exercício padrão não encontrado.');
+  async updateDefault(id: string, { remove_video, ...data }: UpdateDefaultExerciseInput, file?: Express.Multer.File) {
+    if (remove_video && file) throw new BadRequestException('Selecione um novo vídeo ou remova o atual.');
+
+    const exercise = await this.saveWithVideo(file, async (video) => {
+      const updated = await this.repository.updateDefault(id, data, remove_video ? null : video);
+      if (!updated) throw new NotFoundException('Exercício padrão não encontrado.');
+      return updated;
+    });
     return ExerciseFactory.createAdminDefault(exercise);
+  }
+
+  private async saveWithVideo<T>(file: Express.Multer.File | undefined, save: (video?: string) => Promise<T>): Promise<T> {
+    if (!file) return save();
+
+    const { key, url } = await this.videoStorage.upload(file);
+    try {
+      return await save(url);
+    } catch (error) {
+      try {
+        if (!await this.repository.hasVideo(url)) await this.videoStorage.delete(key);
+      } catch {
+        this.logger.error('Não foi possível verificar ou apagar um vídeo após uma falha ao salvar o exercício.');
+      }
+      throw error;
+    }
   }
 
   async updateDefaultStatus(id: string, active: boolean) {

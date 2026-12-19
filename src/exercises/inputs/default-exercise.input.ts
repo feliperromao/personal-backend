@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, IsUrl, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsOptional, IsString, MinLength, ValidateIf } from 'class-validator';
 import { EXERCISE_TYPE } from '../enum/exercise.type';
 
 export class DefaultExerciseInput {
@@ -16,14 +16,16 @@ export class DefaultExerciseInput {
   @IsString()
   instructions?: string;
 
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() || undefined : value)
-  @IsOptional()
-  @IsUrl({ protocols: ['http', 'https'], require_protocol: true, require_tld: false })
-  video?: string;
-
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   active?: boolean;
+}
+
+export class UpdateDefaultExerciseInput extends DefaultExerciseInput {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  remove_video?: boolean;
 }
 
 export class UpdateDefaultExerciseStatusInput {

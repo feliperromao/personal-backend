@@ -12,7 +12,7 @@ const defaultExerciseFilter = { personal_id: { $in: [DEFAULT_EXERCISE_OWNER, '']
 export class ExerciseRepository {
   constructor(@InjectModel(Exercise.name) private model: Model<Exercise>) { }
 
-  async create(exerciseData: ExerciseDto | (DefaultExerciseInput & { personal_id: typeof DEFAULT_EXERCISE_OWNER })): Promise<Exercise> {
+  async create(exerciseData: ExerciseDto | (DefaultExerciseInput & { personal_id: typeof DEFAULT_EXERCISE_OWNER; video?: string })): Promise<Exercise> {
     const exerciseCreated = new this.model({
       _id: new ObjectId(),
       ...exerciseData,
@@ -25,7 +25,7 @@ export class ExerciseRepository {
     return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), personal_id: data.personal_id }, data, { new: true }).exec();
   }
 
-  async updateDefault(id: string, { name, type, instructions, video, active }: DefaultExerciseInput): Promise<Exercise> {
+  async updateDefault(id: string, { name, type, instructions, active }: DefaultExerciseInput, video?: string | null): Promise<Exercise> {
     if (!mongoose.isObjectIdOrHexString(id)) return null;
     return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }, {
       $set: {
@@ -37,9 +37,13 @@ export class ExerciseRepository {
       $unset: {
         rest: 1, series: 1,
         ...(!instructions ? { instructions: 1 } : {}),
-        ...(!video ? { video: 1 } : {}),
+        ...(video === null ? { video: 1 } : {}),
       },
     }, { new: true }).exec();
+  }
+
+  async hasVideo(video: string): Promise<boolean> {
+    return Boolean(await this.model.exists({ video }));
   }
 
   async updateDefaultStatus(id: string, active: boolean): Promise<Exercise> {
