@@ -7,7 +7,6 @@ export default class ExerciseFactory {
       id: model._id.toString(),
       name: model.name,
       type: model.type,
-      instructions: model.instructions,
       video: model.video,
     };
   }
@@ -19,6 +18,7 @@ export default class ExerciseFactory {
   static create(model: ExerciseMongoModel): Exercise {
     return {
       ...this.createDefault(model),
+      instructions: model.instructions,
       personal_id: model.personal_id,
       rest: model.rest,
       series: model.series

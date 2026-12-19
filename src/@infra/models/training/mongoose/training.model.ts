@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from "mongoose";
-import { Exercise } from '../../exercise/mongoose/exercise.model';
+import { Exercise } from '@src/exercises/exercise.entity';
 
 @Schema({ _id: false })
 export class ExerciseGroup {

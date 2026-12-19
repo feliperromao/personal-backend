@@ -50,9 +50,9 @@ export class ExercisesService {
     return exercises.map(ExerciseFactory.createDefault);
   }
 
-  async createDefault(data: DefaultExerciseInput, file?: Express.Multer.File) {
+  async createDefault({ name, type, active }: DefaultExerciseInput, file?: Express.Multer.File) {
     const exercise = await this.saveWithVideo(file, (video) => this.repository.create({
-      ...data, video, active: data.active ?? true, personal_id: DEFAULT_EXERCISE_OWNER,
+      name, type, video, active: active ?? true, personal_id: DEFAULT_EXERCISE_OWNER,
     }));
     return ExerciseFactory.createAdminDefault(exercise);
   }

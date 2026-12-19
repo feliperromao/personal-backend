@@ -15,7 +15,8 @@ export default class TrainingFactory {
         name: exercise.name,
         type: exercise.type,
         personal_id: exercise.personal_id,
-        instructions: exercise.instructions,
+        instructions: exercise.instructions ?? undefined,
+        load_progression: exercise.load_progression,
         video: exercise.video,
         rest: exercise.rest,
         series: exercise.series

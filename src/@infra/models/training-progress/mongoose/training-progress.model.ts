@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from "mongoose";
-import { Exercise } from '../../exercise/mongoose/exercise.model';
+import { Exercise } from '@src/exercises/exercise.entity';
 import { FINISH_STATUS } from '@src/training-progress/enum/finish-status.enum';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { ExerciseGroupSchema, ExerciseGroup } from '../../training/mongoose/training.model';

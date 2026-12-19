@@ -6,6 +6,7 @@ export class Exercise {
   type: ExerciseCategory;
   personal_id: string;
   instructions?: string;
+  load_progression?: boolean;
   video?: string;
   rest: number;
   series: number;

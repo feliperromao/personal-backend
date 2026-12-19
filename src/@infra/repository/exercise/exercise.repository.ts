@@ -25,18 +25,16 @@ export class ExerciseRepository {
     return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), personal_id: data.personal_id }, data, { new: true }).exec();
   }
 
-  async updateDefault(id: string, { name, type, instructions, active }: DefaultExerciseInput, video?: string | null): Promise<Exercise> {
+  async updateDefault(id: string, { name, type, active }: DefaultExerciseInput, video?: string | null): Promise<Exercise> {
     if (!mongoose.isObjectIdOrHexString(id)) return null;
     return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }, {
       $set: {
         name, type, personal_id: DEFAULT_EXERCISE_OWNER,
-        ...(instructions ? { instructions } : {}),
         ...(video ? { video } : {}),
         ...(active !== undefined ? { active } : {}),
       },
       $unset: {
-        rest: 1, series: 1,
-        ...(!instructions ? { instructions: 1 } : {}),
+        rest: 1, series: 1, instructions: 1,
         ...(video === null ? { video: 1 } : {}),
       },
     }, { new: true }).exec();

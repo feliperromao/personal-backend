@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsOptional, IsString, MinLength, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsString, MinLength, ValidateIf } from 'class-validator';
 import { EXERCISE_TYPE } from '../enum/exercise.type';
 
 export class DefaultExerciseInput {
@@ -10,11 +10,6 @@ export class DefaultExerciseInput {
 
   @IsIn(Object.keys(EXERCISE_TYPE))
   type: keyof typeof EXERCISE_TYPE;
-
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() || undefined : value)
-  @IsOptional()
-  @IsString()
-  instructions?: string;
 
   @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
   @ValidateIf((_, value) => value !== undefined)

@@ -185,21 +185,24 @@ describe('ExercisesService', () => {
     await expect(service.updateDefault(personal.id, { name: 'Novo nome', type: 'LEGS' })).rejects.toHaveProperty('status', 404);
     await expect(service.updateDefaultStatus(personal.id, false)).rejects.toHaveProperty('status', 404);
 
-    await service.updateDefault(catalog.id, { name: 'Agachamento com halteres', type: 'LEGS', instructions: 'Mantenha os pés apoiados.' });
+    const catalogId = new Types.ObjectId(catalog.id);
+    await model.updateOne({ _id: catalogId }, { $set: { instructions: 'Mantenha os pés apoiados.' } });
+    expect((await service.getActiveDefaultExercises())[0]).not.toHaveProperty('instructions');
     const updated = await service.updateDefault(catalog.id, { name: 'Agachamento com halteres', type: 'LEGS' });
-    expect(updated).toMatchObject({ id: catalog.id, name: 'Agachamento com halteres', instructions: undefined });
+    expect(updated).toMatchObject({ id: catalog.id, name: 'Agachamento com halteres' });
+    expect(await model.findById(catalogId).lean()).not.toHaveProperty('instructions');
     await service.deleteDefault(catalog.id);
     expect(await service.getDefaultExercises()).toEqual([]);
   });
 
   it('lists only active catalog entries for selection and updates availability independently', async () => {
     const active = await service.createDefault({ name: 'Agachamento', type: 'LEGS' });
-    const inactive = await service.createDefault({ name: 'Supino', type: 'CHEST', instructions: 'Controle a descida.', active: false });
+    const inactive = await service.createDefault({ name: 'Supino', type: 'CHEST', active: false });
 
     expect(await service.getDefaultExercises()).toEqual([active, inactive]);
     expect(await service.getActiveDefaultExercises()).toEqual([expect.objectContaining({ id: active.id })]);
 
-    const updated = await service.updateDefault(inactive.id, { name: 'Supino reto', type: 'CHEST', instructions: inactive.instructions });
+    const updated = await service.updateDefault(inactive.id, { name: 'Supino reto', type: 'CHEST' });
     expect(updated.active).toBe(false);
     expect(await service.updateDefaultStatus(inactive.id, true)).toEqual({ ...updated, active: true });
     expect(await service.getActiveDefaultExercises()).toEqual([

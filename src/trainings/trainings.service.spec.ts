@@ -100,11 +100,13 @@ describe('TrainingsService', () => {
 
   it('copies an independent workout with its exercise order and combinations and no student', async () => {
     const input = getTrainingData();
+    input.exercises[0] = { ...input.exercises[0], personal_id: '', load_progression: true };
     input.exercise_groups = [{ id: 'group-1', exercise_ids: ['1', '2'], series: 3, rest: 75 }];
     const original = await service.create(input);
 
     const copy = await service.copy(original.id, original.personal_id, { show_to_student: true });
 
+    expect(original.exercises[0]).toMatchObject({ instructions: input.exercises[0].instructions, load_progression: true });
     expect(copy).toEqual({
       ...original,
       id: expect.any(String),
@@ -114,6 +116,14 @@ describe('TrainingsService', () => {
     });
     expect(copy.id).not.toBe(original.id);
     await expect(service.getById(original.id)).resolves.toEqual(original);
+
+    await service.update({
+      ...input,
+      id: original.id,
+      exercises: [{ ...input.exercises[0], instructions: undefined, load_progression: false }, input.exercises[1]],
+    });
+    const updated = await service.getById(original.id);
+    expect(updated.exercises[0]).toMatchObject({ instructions: undefined, load_progression: false });
   });
 
   it('lists drafts and published workouts in the student record only for their personal', async () => {
