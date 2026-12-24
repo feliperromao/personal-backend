@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { ExerciseRepository } from '@src/@infra/repository/exercise/exercise.repository';
+import TrainingsRepository from '@src/@infra/repository/trainings/training.repository';
 import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/subscription.repository';
 import { USER_TYPE } from '@src/users/enum/user.type';
@@ -24,6 +26,8 @@ export class BillingService {
     private readonly plans: SubscriptionRepository,
     private readonly usersService: UsersService,
     private readonly provider: PaymentProvider,
+    private readonly exercises: ExerciseRepository,
+    private readonly trainings: TrainingsRepository,
   ) {}
 
   async listPlans() {
@@ -38,6 +42,7 @@ export class BillingService {
 
   async getStatus(id: string) {
     const personal = await this.getPersonal(id);
+    const activePlanId = activeSubscriptionId(personal);
     const checkout = personal.payment_checkout;
     const pendingPlan = personal.pending_subscription_id ?? null;
     const checkoutState =
@@ -45,7 +50,8 @@ export class BillingService {
         ? checkout.state
         : null;
     return {
-      active_plan_id: activeSubscriptionId(personal),
+      active_plan_id: activePlanId,
+      usage: activePlanId ? await this.getUsage(id) : null,
       subscription_id: personal.subscription_id ?? null,
       subscription_trial: personal.subscription_trial ?? null,
       pending_plan_id: pendingPlan,
@@ -56,6 +62,15 @@ export class BillingService {
       checkout_value:
         pendingPlan && checkout?.state === 'open' ? checkout.value : null,
     };
+  }
+
+  private async getUsage(personalId: string) {
+    const [students, exercises, trainings] = await Promise.all([
+      this.users.countStudents(personalId),
+      this.exercises.countByPersonal(personalId),
+      this.trainings.countByPersonal(personalId),
+    ]);
+    return { students, exercises, trainings };
   }
 
   async selectPlan(id: string, planId: string) {

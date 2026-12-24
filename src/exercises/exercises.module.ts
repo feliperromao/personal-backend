@@ -15,6 +15,7 @@ import { ExerciseVideoStorage } from './exercise-video-storage.service';
     MongooseModule.forFeature([{ name: Exercise.name, schema: ExerciseSchema }]),
   ],
   providers: [ExercisesService, ExerciseRepository, ExerciseVideoStorage, JwtService],
+  exports: [ExerciseRepository],
   controllers: [ExercisesController, AdminExercisesController]
 })
 export class ExercisesModule {}

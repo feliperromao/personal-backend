@@ -360,6 +360,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     await grant(token).expect(403);
     const { body: billing } = await status(token).expect(200);
     assert.equal(billing.active_plan_id, trialPlan);
+    assert.deepEqual(billing.usage, { students: 0, exercises: 0, trainings: 0 });
     assert.equal(billing.checkout_state, null);
     assert.equal(attempts.length, checkoutCount);
 
@@ -367,6 +368,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     await students(token).expect(402);
     const { body: expired } = await status(token).expect(200);
     assert.equal(expired.active_plan_id, null);
+    assert.equal(expired.usage, null);
     assert.equal(expired.pending_plan_id, trialPlan);
 
     await checkout(token, trialPlan).expect(200);
@@ -450,6 +452,11 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     await createTraining('Treino B').expect(201);
     const copy = () => create(`/trainings/${training.data.id}/copy`).send({});
     await copy().expect(201);
+    assert.deepEqual((await status(personal.access_token).expect(200)).body.usage, {
+      students: 2,
+      exercises: 1,
+      trainings: 3,
+    });
 
     const { body: updated } = await api.put(`/subscriptions/${plan.id}`).auth(admin.access_token, { type: 'bearer' }).send({
       name: plan.name, price_brl: 0,

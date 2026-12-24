@@ -13,6 +13,7 @@ import { JwtService } from '@nestjs/jwt';
     MongooseModule.forFeature([{ name: Training.name, schema: TrainingSchema }]),
   ],
   providers: [ TrainingsService, TrainingsRepository, JwtService],
+  exports: [TrainingsRepository],
   controllers: [TrainingsController]
 })
 export class TrainingsModule {}
