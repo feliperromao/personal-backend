@@ -4,11 +4,12 @@ import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
 import { USER_TYPE } from '@src/users/enum/user.type';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Model, Types } from 'mongoose';
 import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import request = require('supertest');
+import { startAuthenticatedMongo } from './authenticated-mongo';
 
 test('isola o financeiro por personal, aluno e mês e preserva o valor recebido no histórico', async (t) => {
   const personalId = new Types.ObjectId();
@@ -28,10 +29,10 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
   const monthUrl = '/finance/2026-02';
   const paymentUrl = `${monthUrl}/students/${studentId}`;
   const payment = { amount_cents: 17555, method: 'PIX' };
-  const secret = 'finance-integration';
+  const secret = randomBytes(32).toString('hex');
   const token = (id: Types.ObjectId) =>
     new JwtService().sign({ sub: id.toString() }, { secret });
-  const mongo = await MongoMemoryServer.create();
+  const { mongo, uri } = await startAuthenticatedMongo();
   let app: INestApplication;
 
   t.after(async () => {
@@ -43,7 +44,7 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
   });
   Object.assign(process.env, {
     APP_KEY: secret,
-    MONGODB_URI: mongo.getUri(),
+    MONGODB_URI: uri,
     MONGODB_NAME: 'finance-integration',
   });
   const { AppModule } = await import('../src/app.module');
@@ -92,7 +93,12 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
   const auth = { type: 'bearer' } as const;
   const trainer = token(personalId);
   const other = token(otherPersonalId);
+  const previousSession = new JwtService().sign(
+    { sub: personalId.toString() },
+    { secret: randomBytes(32).toString('hex') },
+  );
 
+  await api.get(monthUrl).auth(previousSession, auth).expect(401);
   await api.get(monthUrl).auth(token(studentId), auth).expect(403);
   await api.get('/finance/2026-13').auth(trainer, auth).expect(400);
   const initial = await api

@@ -1,22 +1,23 @@
 import { strict as assert } from 'node:assert';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { getModelToken } from '@nestjs/mongoose';
 import { NestFactory } from '@nestjs/core';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Model, Types } from 'mongoose';
 import request = require('supertest');
 import Bcrypt from '../src/@infra/encrypt/bcrypt';
 import { User } from '../src/@infra/models/user/mongoose/user.model';
 import { USER_TYPE } from '../src/users/enum/user.type';
+import { startAuthenticatedMongo } from './authenticated-mongo';
 
 test('cadastro, checkout Asaas e ativação do personal', async (t) => {
-  const mongo = await MongoMemoryServer.create();
+  const { mongo, uri } = await startAuthenticatedMongo();
   t.after(() => mongo.stop());
   const webhookToken = 'sandbox-webhook-token-for-integration';
   Object.assign(process.env, {
-    MONGODB_URI: mongo.getUri(),
+    MONGODB_URI: uri,
     MONGODB_NAME: 'billing-integration',
-    APP_KEY: 'integration-jwt-key',
+    APP_KEY: randomBytes(32).toString('hex'),
     PAYMENT_PROVIDER: 'asaas',
     ASAAS_ENVIRONMENT: 'sandbox',
     ASAAS_API_KEY: 'integration-asaas-api-key',

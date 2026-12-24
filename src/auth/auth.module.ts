@@ -4,6 +4,7 @@ import { AuthService } from './auth.service';
 import { PassportModule } from '@nestjs/passport';
 import { JwtModule } from '@nestjs/jwt';
 import { UsersModule } from '@src/users/users.module';
+import { readAppKey } from '@src/config/environment';
 import { JwtStrategy } from './jwt.strategy';
 import { RecaptchaService } from './recaptcha.service';
 
@@ -12,7 +13,7 @@ import { RecaptchaService } from './recaptcha.service';
     UsersModule,
     PassportModule,
     JwtModule.register({
-      secret: process.env.APP_KEY,
+      secret: readAppKey(process.env.APP_KEY),
       signOptions: { expiresIn: '30d' },
     }),
   ],

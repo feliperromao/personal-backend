@@ -4,6 +4,8 @@
 /temp/
 .files
 .env
+.env.*
+!.env.example
 .migrate
 
 # Logs

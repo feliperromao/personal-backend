@@ -32,8 +32,8 @@ services:
     environment:
       - MONGO_DATA_DIR=/data/db
       - MONGO_LOG_DIR=/dev/null
-      - MONGO_INITDB_ROOT_USERNAME=${MONGODB_NAME}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGODB_PWD}
+      - MONGO_INITDB_ROOT_USERNAME=${MONGODB_USER:?Defina MONGODB_USER}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGODB_PWD:?Defina MONGODB_PWD}
     volumes:
       - ./.files/dbdata:/data/db
     ports:

@@ -2,24 +2,24 @@ import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Model, Types } from 'mongoose';
 import { strict as assert } from 'node:assert';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request = require('supertest');
 import { Subscription } from '@src/@infra/models/subscription/mongoose/subscription.model';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
 import { USER_TYPE } from '@src/users/enum/user.type';
+import { startAuthenticatedMongo } from './authenticated-mongo';
 
 test('persiste a ficha no cadastro e aplica a autorização a cada leitura', async (t) => {
-  const secret = 'student-anamnesis-test';
+  const secret = randomBytes(32).toString('hex');
   const personalId = new Types.ObjectId();
   const otherPersonalId = new Types.ObjectId();
   const legacyStudentId = new Types.ObjectId();
   const ownAnamnesis = '/students/me/anamnesis';
   let app: INestApplication;
-  const mongo = await MongoMemoryServer.create();
+  const { mongo, uri } = await startAuthenticatedMongo();
 
   const token = (id: string | Types.ObjectId) =>
     new JwtService().sign({ sub: id.toString() }, { secret });
@@ -35,7 +35,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
 
   Object.assign(process.env, {
     APP_KEY: secret,
-    MONGODB_URI: mongo.getUri(),
+    MONGODB_URI: uri,
     MONGODB_NAME: 'students-anamnesis-test',
   });
   const { AppModule } = await import('../src/app.module');

@@ -1,14 +1,25 @@
 ## Desenvolvimento local
 
-O backend usa Node.js 26 LTS a partir da versão 26.14.0. Execute `make build`
-para atualizar a imagem local e iniciar a API com o Docker Compose.
+O backend usa Node.js 26 a partir da versão 26.14.0. Na primeira configuração,
+crie o arquivo local com `install -m 600 .env.example .env`. Use `chmod 600 .env`
+para restringir a leitura de um arquivo existente.
+
+Defina um `MONGODB_USER` próprio para o ambiente e gere valores independentes
+para `APP_KEY` e `MONGODB_PWD` com duas chamadas a `openssl rand -hex 32`.
+O Compose usa `MONGODB_USER` e `MONGODB_PWD` para criar o usuário no banco
+`admin` na primeira inicialização de um volume. Execute `make build` para
+atualizar a imagem local e iniciar a API com o Docker Compose.
+
+A API exige `APP_KEY` com pelo menos 32 bytes e autenticação no MongoDB com
+senha de pelo menos 16 bytes. Configure o banco com `MONGODB_URI` ou com
+`MONGODB_HOST`, `MONGODB_USER` e `MONGODB_PWD` para o Compose.
 
 ## Deploy no Render com MongoDB Atlas
 
 O arquivo `render.yaml` configura a API como um Web Service no plano gratuito,
 com build, comando de inicialização e health check na rota `/`.
 
-1. Crie um cluster no MongoDB Atlas e um usuário de banco.
+1. Crie um cluster no MongoDB Atlas e um usuário de banco dedicado ao ambiente.
 2. Em **Connect > Drivers**, copie a connection string no formato
    `mongodb+srv://...`.
 3. No Render, crie um **Blueprint** apontando para este repositório.
@@ -16,13 +27,21 @@ com build, comando de inicialização e health check na rota `/`.
 5. No Atlas, autorize as faixas de IP de saída mostradas em
    **Render > Service > Connect > Outbound**.
 
-Para destravar somente o primeiro deploy, o Atlas pode ser configurado
-temporariamente com `0.0.0.0/0`. Depois, substitua essa regra pelas faixas de
-saída do Render. A variável `APP_KEY` é gerada automaticamente pelo Blueprint.
+A variável `APP_KEY` é gerada automaticamente na configuração do Blueprint.
+Em serviços existentes, confira as duas variáveis no painel do Render e
+use valores distintos em cada ambiente. [Variáveis de ambiente no Render](https://render.com/docs/configure-environment-variables)
 
-Em desenvolvimento local, as variáveis antigas `MONGODB_HOST`,
-`MONGODB_PORT`, `MONGODB_USER` e `MONGODB_PWD` continuam compatíveis com o
-Docker Compose.
+### Rotação de credenciais
+
+1. Crie um novo usuário com uma senha gerada para o ambiente. Em volumes
+   existentes do Compose, crie o usuário no MongoDB em `admin` com o volume
+   montado. As variáveis de inicialização só criam usuários em volumes novos.
+   [Usuários do MongoDB em Docker](https://www.mongodb.com/docs/manual/administration/install-community-docker/)
+2. Atualize a URI ou as credenciais no ambiente da API, substitua `APP_KEY`
+   por uma chave recém-gerada e recrie as instâncias da API. Os tokens da chave
+   anterior passam a receber HTTP 401 e os usuários precisam entrar novamente.
+3. Verifique a inicialização e o login com a nova configuração e revogue a
+   credencial anterior do MongoDB.
 
 ## Google reCAPTCHA v3
 

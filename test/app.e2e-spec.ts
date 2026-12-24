@@ -1,17 +1,20 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { randomBytes } from 'node:crypto';
 import * as request from 'supertest';
+import { startAuthenticatedMongo } from './authenticated-mongo';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication;
   let mongo: MongoMemoryServer;
 
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    const database = await startAuthenticatedMongo();
+    mongo = database.mongo;
     Object.assign(process.env, {
-      APP_KEY: 'app-e2e-test',
-      MONGODB_URI: mongo.getUri(),
+      APP_KEY: randomBytes(32).toString('hex'),
+      MONGODB_URI: database.uri,
       MONGODB_NAME: 'app-e2e-test',
     });
     const { AppModule } = await import('../src/app.module');
