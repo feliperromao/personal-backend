@@ -111,7 +111,8 @@ describe('AuthService', () => {
     });
 
     const validated = await service.login("student_1@mail.com", "XXXXXXXXX")
-    expect(validated).toBeDefined();
+    expect(validated.user).toMatchObject({ password_change_pending: true });
+    expect(validated.user).not.toHaveProperty('password');
   })
 
   it("should throws if credentials is invalid", async () => {
@@ -135,12 +136,31 @@ describe('AuthService', () => {
       monthly_value_brl: 85,
     });
 
+    await expect(service.getProfile(user.id)).resolves.toMatchObject({ password_change_pending: true });
+    await expect(service.changePassword(user.id, 'old-password', 'old-password', 'old-password'))
+      .rejects.toThrow('Escolha uma senha diferente da atual.');
+    await expect(service.getProfile(user.id)).resolves.toMatchObject({ password_change_pending: true });
+
     await expect(service.changePassword(user.id, 'old-password', 'new-password', 'new-password'))
       .resolves.toEqual({ message: 'Senha redefinida com sucesso.' });
+    await expect(service.getProfile(user.id)).resolves.toMatchObject({ password_change_pending: false });
     await expect(service.login('reset.student@mail.com', 'old-password'))
       .rejects.toThrow(UnauthorizedException);
     await expect(service.login('reset.student@mail.com', 'new-password'))
-      .resolves.toBeDefined();
+      .resolves.toMatchObject({ user: { password_change_pending: false } });
+  });
+
+  it('não ativa o aviso para contas anteriores à flag', async () => {
+    await model.collection.insertOne({
+      name: 'Aluno existente',
+      email: 'existing.student@mail.com',
+      password: await new Bcrypt().encrypt('existing-password'),
+      type: 'STUDENT',
+      blocked: false,
+    });
+
+    await expect(service.login('existing.student@mail.com', 'existing-password'))
+      .resolves.toMatchObject({ user: { password_change_pending: false } });
   });
 
   it('rejeita senhas curtas', async () => {

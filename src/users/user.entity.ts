@@ -5,6 +5,7 @@ export class User {
   name: string;
   email: string;
   password: string;
+  password_change_pending?: boolean;
   blocked: boolean;
   type: string;
   phone: string;

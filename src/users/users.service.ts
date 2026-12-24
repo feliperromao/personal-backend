@@ -256,6 +256,7 @@ export class UsersService {
     const userCrated = await this.repository.create({
       ...data,
       blocked: data.blocked ?? false,
+      password_change_pending: true,
       password: await this.encrypt.encrypt(data.password)
     }).catch(this.rethrowDuplicateEmail);
     return StudentFactory.create(userCrated);

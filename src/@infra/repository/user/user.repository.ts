@@ -22,6 +22,7 @@ export class UserRepository {
   async create(dto: Omit<StudentDto, 'anamnesis' | 'initial_measurement'> & {
     anamnesis?: StudentAnamnesis;
     measurements?: StudentMeasurement[];
+    password_change_pending?: boolean;
   }): Promise<User> {
     await this.model.init();
     const userCreated = new this.model({
@@ -191,7 +192,10 @@ export class UserRepository {
   }
 
   async updatePassword(id: string, encryptedPassword: string): Promise<User | null> {
-    return this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), { password: encryptedPassword }, { new: true }).exec();
+    return this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), {
+      password: encryptedPassword,
+      password_change_pending: false,
+    }, { new: true }).exec();
   }
 
   async deleteStudent(id: string, personalId: string): Promise<boolean> {

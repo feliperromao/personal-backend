@@ -9,6 +9,7 @@ export class StudentFactory {
       name: model.name,
       email: model.email,
       password: model.password,
+      password_change_pending: model.password_change_pending === true,
       blocked: model.blocked,
       type: model.type,
       personal_id: model.personal_id ?? null,

@@ -192,6 +192,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       );
       const active = responses.find((response) => response.status === 201).body;
       assert.equal(active.user.subscription_id, free);
+      assert.equal(active.user.password_change_pending, true);
       assert.equal(active.user.password, undefined);
       await students(active.access_token).expect(200);
       assert.equal(attempts.length, 0);

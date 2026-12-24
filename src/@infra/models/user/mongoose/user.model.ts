@@ -55,6 +55,9 @@ export class User extends Document {
   @Prop({ required: true })
   password: string;
 
+  @Prop({ default: false })
+  password_change_pending?: boolean;
+
   @Prop({ required: false })
   personal_id?: string;
 

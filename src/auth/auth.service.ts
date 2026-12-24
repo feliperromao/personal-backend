@@ -72,6 +72,9 @@ export class AuthService {
     if (!currentPasswordMatches) {
       throw new BadRequestException('A senha atual está incorreta.');
     }
+    if (user.password_change_pending && await this.encrypt.compare(password, user.password)) {
+      throw new BadRequestException('Escolha uma senha diferente da atual.');
+    }
 
     const changed = await this.usersService.changePassword(userId, password);
     if (!changed) {
