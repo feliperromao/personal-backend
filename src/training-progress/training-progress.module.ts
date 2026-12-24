@@ -4,19 +4,19 @@ import { TrainingProgress, TrainingProgressSchema } from '@src/@infra/models/tra
 import { UsersModule } from '@src/users/users.module';
 import { MongooseModule } from '@nestjs/mongoose';
 import TrainingProgressRepository from '@src/@infra/repository/training-progress/training-progress.repository';
-import TrainingsRepository from '@src/@infra/repository/trainings/training.repository';
-import { Training, TrainingSchema } from '@src/@infra/models/training/mongoose/training.model';
 import { TrainingProgressController } from '@src/training-progress/training-progress.controller';
 import { JwtService } from '@nestjs/jwt';
-import { TrainingsService } from '@src/trainings/trainings.service';
+import { TrainingsModule } from '@src/trainings/trainings.module';
+import { ExercisesModule } from '@src/exercises/exercises.module';
 
 @Module({
   imports: [
     UsersModule,
+    TrainingsModule,
+    ExercisesModule,
     MongooseModule.forFeature([{ name: TrainingProgress.name, schema: TrainingProgressSchema }]),
-    MongooseModule.forFeature([{ name: Training.name, schema: TrainingSchema }]),
   ],
-  providers: [TrainingProgressService, TrainingProgressRepository, TrainingsRepository, TrainingsService,JwtService],
+  providers: [TrainingProgressService, TrainingProgressRepository, JwtService],
   controllers: [TrainingProgressController]
 })
 export class TrainingProgressModule {}

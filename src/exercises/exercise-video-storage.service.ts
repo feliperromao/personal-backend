@@ -5,6 +5,7 @@ import { createReadStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 
 const mp4Brands = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'av01', 'dash', 'M4V ']);
+const exerciseVideoPath = /^\/exercise-videos\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.mp4$/;
 
 @Injectable()
 export class ExerciseVideoStorage implements OnModuleDestroy {
@@ -38,6 +39,15 @@ export class ExerciseVideoStorage implements OnModuleDestroy {
   async delete(key: string): Promise<void> {
     const { client, bucket } = this.getConfiguration();
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }), { abortSignal: AbortSignal.timeout(10_000) });
+  }
+
+  keyFromUrl(video?: string): string | undefined {
+    const origin = process.env.CLOUDFRONT_BASE_URL;
+    if (!video || !origin || !URL.canParse(video) || !URL.canParse(origin)) return;
+    const url = new URL(video);
+    if (url.origin === new URL(origin).origin && video === `${url.origin}${url.pathname}` && exerciseVideoPath.test(url.pathname)) {
+      return url.pathname.slice(1);
+    }
   }
 
   onModuleDestroy() {

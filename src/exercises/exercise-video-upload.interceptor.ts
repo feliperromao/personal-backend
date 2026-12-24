@@ -33,7 +33,7 @@ export class ExerciseVideoUploadInterceptor implements NestInterceptor {
       const receiveVideo = multer({
         dest: directory,
         // Allow the exact maximum even if the parser flags files at its limit.
-        limits: { fileSize: maxFileBytes + 1, files: 1, fields: 5 },
+        limits: { fileSize: maxFileBytes + 1, files: 1, fields: 6 },
       }).single('video');
       const response = context.switchToHttp().getResponse<Response>();
       await new Promise<void>((resolveUpload, rejectUpload) => {

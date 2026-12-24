@@ -26,8 +26,10 @@ describe('Exercise video upload', () => {
   let existingUploads: string[];
   const repository = {
     create: jest.fn(),
+    update: jest.fn(),
     updateDefault: jest.fn(),
     hasVideo: jest.fn(),
+    acknowledgeVideoDeletion: jest.fn(),
   };
 
   beforeAll(async () => {
@@ -38,7 +40,10 @@ describe('Exercise video upload', () => {
         ExerciseVideoStorage,
         { provide: ExerciseRepository, useValue: repository },
         { provide: JwtService, useValue: { verifyAsync: async (token: string) => ({ sub: token }) } },
-        { provide: UsersService, useValue: { findById: async (id: string) => ({ id, type: id }) } },
+        { provide: UsersService, useValue: {
+          findById: async (id: string) => ({ id, type: id }),
+          getSubscriptionLimits: async () => ({ unlimited_exercises: true }),
+        } },
       ],
     }).compile();
     app = module.createNestApplication();
@@ -56,6 +61,7 @@ describe('Exercise video upload', () => {
     });
     existingUploads = await listTemporaryUploads();
     repository.create.mockReset().mockImplementation(async (fields) => ({ _id: 'exercise', ...fields }));
+    repository.update.mockReset().mockImplementation(async (_id, fields, video) => ({ _id, ...fields, video }));
     repository.updateDefault.mockReset().mockImplementation(async (_id, fields, video) => ({ _id, ...fields, video }));
     repository.hasVideo.mockReset().mockResolvedValue(false);
   });
@@ -73,6 +79,12 @@ describe('Exercise video upload', () => {
     return request(app.getHttpServer()).post(catalogUrl).set('Authorization', `Bearer ${role}`)
       .field('name', 'Agachamento').field('type', 'LEGS').field('active', 'false')
       .attach('video', contents, { filename: 'agachamento.mp4', contentType: 'video/mp4' });
+  }
+
+  function uploadPersonal(contents = mp4) {
+    return request(app.getHttpServer()).post('/exercises').set('Authorization', `Bearer ${USER_TYPE.PERSONAL}`)
+      .field('name', 'Agachamento').field('type', 'LEGS').field('rest', '30').field('series', '4').field('instructions', '')
+      .attach('video', contents, 'video.mp4');
   }
 
   async function listTemporaryUploads() {
@@ -108,20 +120,47 @@ describe('Exercise video upload', () => {
 
   it('accepts MP4 replacement in the admin editor', async () => {
     const send = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never);
+    const oldKey = 'exercise-videos/a02ef833-3e3c-41b5-bc5c-fd10c8221e56.mp4';
+    repository.updateDefault.mockImplementationOnce(async (_id, fields, video) => ({
+      _id, ...fields, video, pending_video_deletions: [`https://videos.example.com/${oldKey}`],
+    }));
     const { body } = await request(app.getHttpServer()).put(`${catalogUrl}/exercise`)
       .set('Authorization', `Bearer ${USER_TYPE.ADMIN}`).field('name', 'Agachamento').field('type', 'LEGS')
       .attach('video', mp4, 'novo.mp4').expect(200);
     expect(repository.updateDefault).toHaveBeenCalledWith('exercise', expect.objectContaining({ name: 'Agachamento' }), body.video);
+    expect(send.mock.lastCall[0]).toBeInstanceOf(DeleteObjectCommand);
+    expect(send.mock.lastCall[0].input).toMatchObject({ Key: oldKey });
+  });
+
+  it('accepts a trainer upload and parses numeric fields in multipart requests', async () => {
+    const send = jest.spyOn(S3Client.prototype, 'send').mockResolvedValue({} as never);
+    const { body } = await uploadPersonal().expect(201);
+    expect(body.data).toMatchObject({ personal_id: USER_TYPE.PERSONAL, rest: 30, series: 4, video: expect.any(String) });
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects uploads by trainers, video URLs in the admin, invalid files and invalid metadata', async () => {
+  it('accepts video removal from a trainer and forbids combining it with a replacement', async () => {
+    const send = jest.spyOn(S3Client.prototype, 'send');
+    const url = '/exercises/exercise';
+    const fields = { name: 'Agachamento', type: 'LEGS', rest: 30, series: 4 };
+    await request(app.getHttpServer()).put(url).set('Authorization', `Bearer ${USER_TYPE.PERSONAL}`)
+      .send({ ...fields, remove_video: true }).expect(200);
+    expect(repository.update).toHaveBeenCalledWith('exercise', { ...fields, personal_id: USER_TYPE.PERSONAL }, null);
+    await request(app.getHttpServer()).put(url).set('Authorization', `Bearer ${USER_TYPE.PERSONAL}`)
+      .field('name', 'Agachamento').field('type', 'LEGS').field('rest', '30').field('series', '4').field('remove_video', 'true')
+      .attach('video', mp4, 'novo.mp4').expect(400);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('rejects uploads without the required role, video URLs, invalid files and invalid metadata', async () => {
     const send = jest.spyOn(S3Client.prototype, 'send');
     await upload(USER_TYPE.PERSONAL).expect(403);
     await upload(USER_TYPE.STUDENT).expect(403);
-    await request(app.getHttpServer()).post('/exercises').set('Authorization', `Bearer ${USER_TYPE.PERSONAL}`)
+    await request(app.getHttpServer()).post('/exercises').set('Authorization', `Bearer ${USER_TYPE.STUDENT}`)
       .field('name', 'Agachamento').field('type', 'LEGS').field('rest', '30').field('series', '4')
-      .attach('video', mp4, 'video.mp4').expect(400);
+      .attach('video', mp4, 'video.mp4').expect(403);
+    await request(app.getHttpServer()).post('/exercises').set('Authorization', `Bearer ${USER_TYPE.PERSONAL}`)
+      .send({ name: 'Agachamento', type: 'LEGS', rest: 30, series: 4, video: 'https://videos.example.com/video.mp4' }).expect(400);
     await request(app.getHttpServer()).post(catalogUrl).set('Authorization', `Bearer ${USER_TYPE.ADMIN}`)
       .send({ name: 'Agachamento', type: 'LEGS', video: 'https://youtu.be/example' }).expect(400);
     await upload(USER_TYPE.ADMIN, Buffer.from('texto')).expect(400);
@@ -139,7 +178,9 @@ describe('Exercise video upload', () => {
 
     await upload(USER_TYPE.ADMIN, video.subarray(0, maxBytes)).expect(201);
     await upload(USER_TYPE.ADMIN, video).expect(413);
-    expect(send).toHaveBeenCalledTimes(1);
+    await uploadPersonal(video.subarray(0, maxBytes)).expect(201);
+    await uploadPersonal(video).expect(413);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
   it('cleans the temporary directory after the client disconnects mid-upload', async () => {

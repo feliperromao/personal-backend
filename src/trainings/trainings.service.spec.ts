@@ -9,6 +9,7 @@ import CreateTrainingInput from './dtos/create-training.dto';
 import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
 import { UsersService } from '@src/users/users.service';
 import { USER_TYPE } from '@src/users/enum/user.type';
+import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
 
 let mongod: MongoMemoryServer;
 
@@ -39,6 +40,7 @@ describe('TrainingsService', () => {
       providers: [
         TrainingsService,
         TrainingsRepository,
+        { provide: ExerciseVideoResolver, useValue: { resolve: async (item) => item, resolveAll: async (items) => items } },
         {
           provide: UsersService,
           useValue: {

@@ -7,18 +7,20 @@ import TrainingFactory from '@src/trainings/training.factory';
 import { FINISH_STATUS } from './enum/finish-status.enum';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import Training from '@src/trainings/training.entity';
+import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
 
 @Injectable()
 export class TrainingProgressService {
   constructor(
     protected readonly repository: TrainingProgressRepository,
     protected readonly trainingRepository: TrainingsRepository,
+    private readonly videos: ExerciseVideoResolver,
   ) { }
 
   async getCurrentTraining(executorId: string): Promise<TrainingProgress>  {
     const model = await this.repository.getCurrentTraining(executorId);
     if (model) {
-      return TrainingProgressFactory.create(model) 
+      return this.videos.resolve(TrainingProgressFactory.create(model));
     }
     return null
   }
@@ -51,7 +53,7 @@ export class TrainingProgressService {
     const lastLoads = await this.repository.findLastLoadsByExecutor(executorId, executorType, exerciseIds);
     try {
       const model = await this.repository.startTraining(trainingEntity, executorId, executorType, lastLoads);
-      return TrainingProgressFactory.create(model);
+      return this.videos.resolve(TrainingProgressFactory.create(model));
     } catch (error) {
       if (error.code === 11000 && error.keyPattern?.active_executor_id) {
         throw new BadRequestException('There is already a training in progress');
@@ -65,7 +67,7 @@ export class TrainingProgressService {
     if (!model) {
       throw new NotFoundException(`TrainingProgress not found (id: ${id})`);
     };
-    return TrainingProgressFactory.create(model)
+    return this.videos.resolve(TrainingProgressFactory.create(model));
   }
 
   async completeSeries(id: string, executorId: string, exercise_id: string, series: number, load: number): Promise<TrainingProgress> {
@@ -88,7 +90,7 @@ export class TrainingProgressService {
       load,
       completed_at: new Date()
     });
-    return TrainingProgressFactory.create(model);
+    return this.videos.resolve(TrainingProgressFactory.create(model));
   }
 
   async completeGroupSeries(
@@ -131,7 +133,7 @@ export class TrainingProgressService {
         completed_at: completedAt,
       })),
     );
-    return TrainingProgressFactory.create(model);
+    return this.videos.resolve(TrainingProgressFactory.create(model));
   }
 
   async cancelTraining(id: string, executorId: string): Promise<boolean> {

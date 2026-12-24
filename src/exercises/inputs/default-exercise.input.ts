@@ -18,6 +18,7 @@ export class DefaultExerciseInput {
 }
 
 export class UpdateDefaultExerciseInput extends DefaultExerciseInput {
+  @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value)
   @ValidateIf((_, value) => value !== undefined)
   @IsBoolean()
   remove_video?: boolean;

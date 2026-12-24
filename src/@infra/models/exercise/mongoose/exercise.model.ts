@@ -24,6 +24,12 @@ export class Exercise extends Document {
   @Prop({ required: false })
   video: string;
 
+  @Prop({ type: [String], default: undefined })
+  pending_video_deletions?: string[];
+
+  @Prop()
+  deleted?: boolean;
+
   @Prop()
   active?: boolean;
 

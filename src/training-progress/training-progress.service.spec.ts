@@ -10,6 +10,7 @@ import { Training, TrainingSchema } from '@src/@infra/models/training/mongoose/t
 import { FINISH_STATUS } from './enum/finish-status.enum';
 import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
 import { USER_TYPE } from '@src/users/enum/user.type';
+import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
 
 let mongod: MongoMemoryServer;
 
@@ -36,7 +37,10 @@ describe('TrainingProgressService', () => {
         MongooseModule.forFeature([{ name: TrainingProgress.name, schema: TrainingProgressSchema }]),
         MongooseModule.forFeature([{ name: Training.name, schema: TrainingSchema }]),
       ],
-      providers: [TrainingProgressService, TrainingProgressRepository, TrainingsRepository],
+      providers: [
+        TrainingProgressService, TrainingProgressRepository, TrainingsRepository,
+        { provide: ExerciseVideoResolver, useValue: { resolve: async (item) => item } },
+      ],
     }).compile();
 
     service = module.get<TrainingProgressService>(TrainingProgressService);

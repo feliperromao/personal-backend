@@ -1,12 +1,14 @@
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
-import mongoose, { Model } from 'mongoose';
+import mongoose, { FilterQuery, Model } from 'mongoose';
 import { ObjectId } from 'mongodb';
 import { DEFAULT_EXERCISE_OWNER, Exercise } from "@src/@infra/models/exercise/mongoose/exercise.model";
 import { ExerciseDto } from "@src/exercises/dtos/exercise.dto";
 import { DefaultExerciseInput } from '@src/exercises/inputs/default-exercise.input';
 
-const defaultExerciseFilter = { personal_id: { $in: [DEFAULT_EXERCISE_OWNER, ''] } };
+const visibleExercise = { deleted: { $ne: true } };
+const defaultExerciseOwners = [DEFAULT_EXERCISE_OWNER, ''];
+const defaultExerciseFilter = { ...visibleExercise, personal_id: { $in: defaultExerciseOwners } };
 
 @Injectable()
 export class ExerciseRepository {
@@ -20,28 +22,70 @@ export class ExerciseRepository {
     return await exerciseCreated.save();
   }
 
-  async update(id: string, data: ExerciseDto): Promise<Exercise> {
-    if (!mongoose.isObjectIdOrHexString(id)) return null;
-    return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), personal_id: data.personal_id }, data, { new: true }).exec();
+  async update(id: string, { video, ...data }: ExerciseDto, nextVideo?: string | null): Promise<Exercise> {
+    return this.updateExercise(id, { ...visibleExercise, personal_id: data.personal_id }, data, nextVideo === undefined ? video : nextVideo);
   }
 
   async updateDefault(id: string, { name, type, active }: DefaultExerciseInput, video?: string | null): Promise<Exercise> {
+    return this.updateExercise(id, defaultExerciseFilter, {
+      name, type, personal_id: DEFAULT_EXERCISE_OWNER, active,
+    }, video, ['rest', 'series', 'instructions']);
+  }
+
+  private async updateExercise(
+    id: string, filter: FilterQuery<Exercise>, data: Partial<Exercise>, video?: string | null, unset: string[] = [],
+  ): Promise<Exercise> {
     if (!mongoose.isObjectIdOrHexString(id)) return null;
-    return this.model.findOneAndUpdate({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }, {
+    const fields = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
+    const query = { _id: new mongoose.Types.ObjectId(id), ...filter };
+    const options = { new: true };
+    if (video === undefined) {
+      return this.model.findOneAndUpdate(query, {
+        $set: fields,
+        $unset: Object.fromEntries(unset.map(field => [field, 1])),
+      }, options).exec();
+    }
+
+    // Record the exact superseded URL in the same write that changes the exercise.
+    return this.model.findOneAndUpdate(query, [{
       $set: {
-        name, type, personal_id: DEFAULT_EXERCISE_OWNER,
-        ...(video ? { video } : {}),
-        ...(active !== undefined ? { active } : {}),
+        ...Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, { $literal: value }])),
+        ...Object.fromEntries(unset.map(field => [field, '$$REMOVE'])),
+        video: video === null ? '$$REMOVE' : { $literal: video },
+        pending_video_deletions: {
+          $cond: [
+            { $and: [{ $ne: [{ $ifNull: ['$video', null] }, null] }, { $ne: ['$video', { $literal: video }] }] },
+            { $setUnion: [{ $ifNull: ['$pending_video_deletions', []] }, ['$video']] },
+            '$pending_video_deletions',
+          ],
+        },
       },
-      $unset: {
-        rest: 1, series: 1, instructions: 1,
-        ...(video === null ? { video: 1 } : {}),
-      },
-    }, { new: true }).exec();
+    }], options).exec();
   }
 
   async hasVideo(video: string): Promise<boolean> {
-    return Boolean(await this.model.exists({ video }));
+    return Boolean(await this.model.exists({ ...visibleExercise, video }));
+  }
+
+  findVideoSources(ids: string[], owners: string[]) {
+    return this.model.find({
+      ...visibleExercise,
+      _id: { $in: ids.map(id => new mongoose.Types.ObjectId(id)) },
+      personal_id: { $in: [...owners, ...defaultExerciseOwners] },
+    }).select('personal_id video').lean().exec();
+  }
+
+  findExercisesPendingVideoDeletion() {
+    return this.model.find({ $or: [{ 'pending_video_deletions.0': { $exists: true } }, { deleted: true }] })
+      .select('pending_video_deletions deleted').cursor();
+  }
+
+  async acknowledgeVideoDeletion(id: mongoose.Types.ObjectId, video: string) {
+    await this.model.updateOne({ _id: id }, { $pull: { pending_video_deletions: video } }).exec();
+  }
+
+  async finalizeDeletion(id: mongoose.Types.ObjectId) {
+    await this.model.deleteOne({ _id: id, deleted: true, 'pending_video_deletions.0': { $exists: false } }).exec();
   }
 
   async updateDefaultStatus(id: string, active: boolean): Promise<Exercise> {
@@ -59,6 +103,7 @@ export class ExerciseRepository {
     let total: number;
 
     let query = {
+      ...visibleExercise,
       personal_id: personal_id
     }
 
@@ -82,18 +127,14 @@ export class ExerciseRepository {
   }
 
   async countByPersonal(personal_id: string): Promise<number> {
-    return await this.model.countDocuments({ personal_id }).exec();
+    return await this.model.countDocuments({ ...visibleExercise, personal_id }).exec();
   }
 
-  async delete(id: string, personalId: string): Promise<boolean> {
-    if (!mongoose.isObjectIdOrHexString(id)) return false;
-    const result = await this.model.deleteOne({ _id: new mongoose.Types.ObjectId(id), personal_id: personalId }).exec();
-    return result.deletedCount === 1;
+  async delete(id: string, personalId: string): Promise<Exercise> {
+    return this.updateExercise(id, { ...visibleExercise, personal_id: personalId }, { deleted: true }, null);
   }
 
-  async deleteDefault(id: string): Promise<boolean> {
-    if (!mongoose.isObjectIdOrHexString(id)) return false;
-    const result = await this.model.deleteOne({ _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter }).exec();
-    return result.deletedCount === 1;
+  async deleteDefault(id: string): Promise<Exercise> {
+    return this.updateExercise(id, defaultExerciseFilter, { deleted: true }, null);
   }
 }

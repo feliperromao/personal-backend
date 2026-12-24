@@ -1,7 +1,7 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { ExerciseDto } from '@src/exercises/dtos/exercise.dto';
 import { ExerciseRepository } from '@src/@infra/repository/exercise/exercise.repository';
-import { DEFAULT_EXERCISE_OWNER } from '@src/@infra/models/exercise/mongoose/exercise.model';
+import { DEFAULT_EXERCISE_OWNER, Exercise as ExerciseModel } from '@src/@infra/models/exercise/mongoose/exercise.model';
 import { Exercise } from './exercise.entity';
 import ExerciseFactory from '@src/exercises/exercise.factory';
 import { UsersService } from '@src/users/users.service';
@@ -9,8 +9,10 @@ import { DefaultExerciseInput, UpdateDefaultExerciseInput } from './inputs/defau
 import { ExerciseVideoStorage } from './exercise-video-storage.service';
 
 @Injectable()
-export class ExercisesService {
+export class ExercisesService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(ExercisesService.name);
+  private cleanupTimer?: NodeJS.Timeout;
+  private cleanupRun?: Promise<void>;
 
   constructor(
     private readonly repository: ExerciseRepository,
@@ -18,19 +20,32 @@ export class ExercisesService {
     private readonly videoStorage: ExerciseVideoStorage,
   ) { }
 
-  async create(exerciseData: ExerciseDto): Promise<Exercise> {
+  onApplicationBootstrap() {
+    this.cleanupTimer = setInterval(() => {
+      if (this.cleanupRun) return;
+      this.cleanupRun = this.retryVideoDeletions().finally(() => { this.cleanupRun = undefined; });
+    }, 60_000).unref();
+  }
+
+  async onModuleDestroy() {
+    clearInterval(this.cleanupTimer);
+    await this.cleanupRun;
+  }
+
+  async create(exerciseData: ExerciseDto, file?: Express.Multer.File): Promise<Exercise> {
     const subscription = await this.usersService.getSubscriptionLimits(exerciseData.personal_id);
     if (!subscription.unlimited_exercises && await this.repository.countByPersonal(exerciseData.personal_id) >= subscription.max_exercises) {
       const resource = subscription.max_exercises === 1 ? 'exercício' : 'exercícios';
       throw new BadRequestException(`Limite de ${subscription.max_exercises} ${resource} do plano ${subscription.name} atingido.`);
     }
-    const exercise = await this.repository.create(exerciseData);
+    const exercise = await this.saveWithVideo(file, (video) => this.repository.create({
+      ...exerciseData, ...(video ? { video } : {}),
+    }));
     return ExerciseFactory.create(exercise)
   }
 
-  async update(id: string, exerciseData: ExerciseDto): Promise<Exercise> {
-    const exercise = await this.repository.update(id, exerciseData);
-    if (!exercise) throw new NotFoundException('Exercício não encontrado.');
+  async update(id: string, { remove_video, ...data }: ExerciseDto & { remove_video?: boolean }, file?: Express.Multer.File): Promise<Exercise> {
+    const exercise = await this.updateWithVideo(file, remove_video, (video) => this.repository.update(id, data, video), 'Exercício não encontrado.');
     return ExerciseFactory.create(exercise)
   }
 
@@ -58,14 +73,25 @@ export class ExercisesService {
   }
 
   async updateDefault(id: string, { remove_video, ...data }: UpdateDefaultExerciseInput, file?: Express.Multer.File) {
+    const exercise = await this.updateWithVideo(file, remove_video, (video) => this.repository.updateDefault(id, data, video), 'Exercício padrão não encontrado.');
+    return ExerciseFactory.createAdminDefault(exercise);
+  }
+
+  private async updateWithVideo(
+    file: Express.Multer.File | undefined,
+    remove_video: boolean | undefined,
+    save: (video?: string | null) => Promise<ExerciseModel>,
+    notFoundMessage: string,
+  ) {
     if (remove_video && file) throw new BadRequestException('Selecione um novo vídeo ou remova o atual.');
 
     const exercise = await this.saveWithVideo(file, async (video) => {
-      const updated = await this.repository.updateDefault(id, data, remove_video ? null : video);
-      if (!updated) throw new NotFoundException('Exercício padrão não encontrado.');
+      const updated = await save(remove_video ? null : video);
+      if (!updated) throw new NotFoundException(notFoundMessage);
       return updated;
     });
-    return ExerciseFactory.createAdminDefault(exercise);
+    if (file || remove_video) await this.cleanupExerciseVideos(exercise);
+    return exercise;
   }
 
   private async saveWithVideo<T>(file: Express.Multer.File | undefined, save: (video?: string) => Promise<T>): Promise<T> {
@@ -91,10 +117,37 @@ export class ExercisesService {
   }
 
   async delete(id: string, personalId: string): Promise<void> {
-    if (!await this.repository.delete(id, personalId)) throw new NotFoundException('Exercício não encontrado.');
+    const exercise = await this.repository.delete(id, personalId);
+    if (!exercise) throw new NotFoundException('Exercício não encontrado.');
+    await this.cleanupExerciseVideos(exercise);
   }
 
   async deleteDefault(id: string): Promise<void> {
-    if (!await this.repository.deleteDefault(id)) throw new NotFoundException('Exercício padrão não encontrado.');
+    const exercise = await this.repository.deleteDefault(id);
+    if (!exercise) throw new NotFoundException('Exercício padrão não encontrado.');
+    await this.cleanupExerciseVideos(exercise);
+  }
+
+  private async cleanupExerciseVideos(exercise: ExerciseModel) {
+    try {
+      for (const video of exercise.pending_video_deletions ?? []) {
+        const key = this.videoStorage.keyFromUrl(video);
+        if (key && !await this.repository.hasVideo(video)) await this.videoStorage.delete(key);
+        await this.repository.acknowledgeVideoDeletion(exercise._id, video);
+      }
+      if (exercise.deleted) await this.repository.finalizeDeletion(exercise._id);
+    } catch {
+      this.logger.error(`A limpeza de vídeos do exercício ${exercise._id} continua pendente.`);
+    }
+  }
+
+  private async retryVideoDeletions() {
+    try {
+      for await (const exercise of this.repository.findExercisesPendingVideoDeletion()) {
+        await this.cleanupExerciseVideos(exercise);
+      }
+    } catch {
+      this.logger.error('Não foi possível buscar vídeos de exercícios pendentes de exclusão.');
+    }
   }
 }

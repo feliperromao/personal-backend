@@ -7,33 +7,35 @@ import TrainingFactory from './training.factory';
 import UpdateTrainingInput from './dtos/update-training.dto';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { UsersService } from '@src/users/users.service';
+import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
 
 @Injectable()
 export class TrainingsService {
   constructor(
     protected readonly repository: TrainingsRepository,
     private readonly usersService: UsersService,
+    private readonly videos: ExerciseVideoResolver,
   ) {  }
 
   async searchTraining(personal_id: string, search: string, student_id: string, page: number, limit: number): Promise<{total: number, data: Training[]}> {
     const result = await this.repository.searchTraining(personal_id, search, student_id, page, limit);
-    result.data = result.data.map(item => TrainingFactory.create(item));
+    result.data = await this.videos.resolveAll(result.data.map(item => TrainingFactory.create(item)));
     return result
   }
 
   async getAllByPersonal(personal_id: string): Promise<Training[]> {
     const items = await this.repository.getAllByPersonal(personal_id);
-    return items.map(item => TrainingFactory.create(item));
+    return this.videos.resolveAll(items.map(item => TrainingFactory.create(item)));
   }
 
   async getAllByStudent(student_id: string): Promise<Training[]> {
     const items = await this.repository.getAllByStudent(student_id);
-    return items.map(item => TrainingFactory.create(item));
+    return this.videos.resolveAll(items.map(item => TrainingFactory.create(item)));
   }
 
   async getAllByStudentForPersonal(studentId: string, personalId: string): Promise<Training[]> {
     const items = await this.repository.getAllByStudentForPersonal(studentId, personalId);
-    return items.map(item => TrainingFactory.create(item));
+    return this.videos.resolveAll(items.map(item => TrainingFactory.create(item)));
   }
 
   async getById(trainingId: string): Promise<Training> {
@@ -41,7 +43,7 @@ export class TrainingsService {
     if (!document) {
       throw new NotFoundException(`Training not found (id: ${trainingId})`);
     }
-    return TrainingFactory.create(document)
+    return this.videos.resolve(TrainingFactory.create(document));
   }
 
   async getByIdForExecutor(trainingId: string, executorId: string, executorType: USER_TYPE): Promise<Training> {
@@ -63,7 +65,7 @@ export class TrainingsService {
       throw new BadRequestException(`Limite de ${subscription.max_training} ${resource} do plano ${subscription.name} atingido.`);
     }
     const created = await this.repository.create(this.normalizeStudent(data));
-    return TrainingFactory.create(created)
+    return this.videos.resolve(TrainingFactory.create(created));
   }
 
   async copy(id: string, personalId: string, options: CopyTrainingDto = {}): Promise<Training> {
@@ -105,7 +107,7 @@ export class TrainingsService {
     if (existing.personal_id !== data.personal_id) {
       throw new ForbiddenException('Training does not belong to this personal');
     }
-    return TrainingFactory.create(await this.repository.update(this.normalizeStudent(data)));
+    return this.videos.resolve(TrainingFactory.create(await this.repository.update(this.normalizeStudent(data))));
   }
 
   async delete(id: string, personalId?: string): Promise<boolean>{

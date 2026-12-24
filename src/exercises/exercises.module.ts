@@ -8,14 +8,15 @@ import { ExercisesController } from './exercises.controller';
 import { JwtService } from '@nestjs/jwt';
 import { AdminExercisesController } from './admin-exercises.controller';
 import { ExerciseVideoStorage } from './exercise-video-storage.service';
+import { ExerciseVideoResolver } from './exercise-video-resolver.service';
 
 @Module({
   imports: [
     UsersModule,
     MongooseModule.forFeature([{ name: Exercise.name, schema: ExerciseSchema }]),
   ],
-  providers: [ExercisesService, ExerciseRepository, ExerciseVideoStorage, JwtService],
-  exports: [ExerciseRepository],
+  providers: [ExercisesService, ExerciseRepository, ExerciseVideoStorage, ExerciseVideoResolver, JwtService],
+  exports: [ExerciseRepository, ExerciseVideoResolver],
   controllers: [ExercisesController, AdminExercisesController]
 })
 export class ExercisesModule {}

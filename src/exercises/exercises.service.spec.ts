@@ -8,6 +8,7 @@ import { Exercise, ExerciseSchema } from '@src/@infra/models/exercise/mongoose/e
 import { EXERCISE_TYPE } from './enum/exercise.type';
 import { UsersService } from '@src/users/users.service';
 import { ExerciseVideoStorage } from './exercise-video-storage.service';
+import { ExerciseVideoResolver } from './exercise-video-resolver.service';
 
 describe('ExercisesService', () => {
   let mongod: MongoMemoryServer;
@@ -51,6 +52,8 @@ describe('ExercisesService', () => {
   beforeEach(async () => {
     await model.deleteMany({});
   });
+
+  afterEach(() => { jest.restoreAllMocks(); });
 
   afterAll(async () => {
     await module?.close();
@@ -224,6 +227,56 @@ describe('ExercisesService', () => {
     await expect(service.updateDefault(catalog.id, fields)).resolves.toMatchObject({ video });
     await expect(service.updateDefault(catalog.id, { ...fields, remove_video: true })).resolves.toMatchObject({ video: undefined });
     expect(await model.findById(id).lean()).not.toHaveProperty('video');
+  });
+
+  it('keeps a failed S3 deletion pending and resolves the current video in saved workouts', async () => {
+    const origin = 'https://videos.example.com';
+    const oldKey = 'exercise-videos/a02ef833-3e3c-41b5-bc5c-fd10c8221e56.mp4';
+    const newKey = 'exercise-videos/053db47a-75b4-4e97-8d44-7d6cfb0df918.mp4';
+    const oldVideo = `${origin}/${oldKey}`;
+    const newVideo = `${origin}/${newKey}`;
+    jest.replaceProperty(process, 'env', { ...process.env, CLOUDFRONT_BASE_URL: origin });
+    const storage = module.get(ExerciseVideoStorage);
+    jest.spyOn(storage, 'upload').mockResolvedValue({ key: newKey, url: newVideo });
+    const deleteVideo = jest.spyOn(storage, 'delete').mockRejectedValueOnce(new Error('S3 unavailable')).mockResolvedValue(undefined);
+    const fields = { name: 'Supino', type: EXERCISE_TYPE.CHEST, personal_id: 'owner', rest: 60, series: 3 };
+    const exercise = await service.create({ ...fields, video: oldVideo });
+    const exerciseId = new Types.ObjectId(exercise.id);
+    const savedWorkout = { personal_id: 'owner', exercises: [exercise] };
+
+    await expect(service.update(exercise.id, fields, {} as Express.Multer.File)).resolves.toMatchObject({ video: newVideo });
+    expect(await model.findById(exerciseId).lean()).toMatchObject({ video: newVideo, pending_video_deletions: [oldVideo] });
+    const resolver = new ExerciseVideoResolver(repository, storage);
+    await expect(resolver.resolve(savedWorkout)).resolves.toMatchObject({ exercises: [{ video: newVideo, series: 3 }] });
+
+    await service['retryVideoDeletions']();
+    expect(deleteVideo.mock.calls).toEqual([[oldKey], [oldKey]]);
+    expect(await model.findById(exerciseId).lean()).toMatchObject({ video: newVideo, pending_video_deletions: [] });
+
+    await service.update(exercise.id, { ...fields, remove_video: true });
+    expect(deleteVideo).toHaveBeenLastCalledWith(newKey);
+    await expect(resolver.resolve(savedWorkout)).resolves.toMatchObject({ exercises: [{ video: undefined, series: 3 }] });
+  });
+
+  it('deletes only the last reference to a video, including when deleting a standard exercise', async () => {
+    const origin = 'https://videos.example.com';
+    const key = 'exercise-videos/a02ef833-3e3c-41b5-bc5c-fd10c8221e56.mp4';
+    const video = `${origin}/${key}`;
+    jest.replaceProperty(process, 'env', { ...process.env, CLOUDFRONT_BASE_URL: origin });
+    const deleteVideo = jest.spyOn(module.get(ExerciseVideoStorage), 'delete').mockResolvedValue(undefined);
+    const fields = { name: 'Supino', type: EXERCISE_TYPE.CHEST, personal_id: 'owner', rest: 60, series: 3 };
+    const personal = await service.create({ ...fields, video });
+    const standard = await service.createDefault({ name: 'Supino', type: 'CHEST' });
+    const standardId = new Types.ObjectId(standard.id);
+    await model.updateOne({ _id: standardId }, { $set: { video } });
+
+    await expect(service.update(personal.id, { ...fields, personal_id: 'other', remove_video: true })).rejects.toHaveProperty('status', 404);
+    await service.update(personal.id, { ...fields, remove_video: true });
+    expect(deleteVideo).not.toHaveBeenCalled();
+
+    await service.deleteDefault(standard.id);
+    expect(deleteVideo.mock.calls).toEqual([[key]]);
+    expect(await model.findById(standardId)).toBeNull();
   });
 
   it('includes and updates legacy catalog entries without retaining prescription values', async () => {
