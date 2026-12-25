@@ -6,9 +6,11 @@ para restringir a leitura de um arquivo existente.
 
 Defina um `MONGODB_USER` próprio para o ambiente e gere valores independentes
 para `APP_KEY` e `MONGODB_PWD` com duas chamadas a `openssl rand -hex 32`.
-O Compose usa `MONGODB_USER` e `MONGODB_PWD` para criar o usuário no banco
-`admin` na primeira inicialização de um volume. Execute `make build` para
-atualizar a imagem local e iniciar a API com o Docker Compose.
+Crie `.env.mongo` com `install -m 600 .env.mongo.example .env.mongo` e
+preencha a conta administrativa do banco com credenciais próprias. Somente o
+container do MongoDB recebe esse arquivo. Na primeira inicialização, o MongoDB
+cria a conta da aplicação em `admin`, com `readWrite` somente em `MONGODB_NAME`.
+Execute `make build` para atualizar a imagem local e iniciar a API com o Compose.
 
 A API exige `APP_KEY` com pelo menos 32 bytes e autenticação no MongoDB com
 senha de pelo menos 16 bytes. Configure o banco com `MONGODB_URI` ou com
@@ -42,6 +44,23 @@ use valores distintos em cada ambiente. [Variáveis de ambiente no Render](https
    anterior passam a receber HTTP 401 e os usuários precisam entrar novamente.
 3. Verifique a inicialização e o login com a nova configuração e revogue a
    credencial anterior do MongoDB.
+
+### Migração de volumes existentes do Compose
+
+O MongoDB 8.0 usa `.files/dbdata-v8`. Para migrar um volume anterior, pare
+as escritas, desligue a instância anterior normalmente e faça um backup do
+volume. Restaure o backup em um diretório separado e teste a leitura com a
+versão original. Avance pela sequência de versões e atualize o FCV a cada
+etapa conforme a documentação do MongoDB. Para volumes 4.2, a sequência é
+4.4, 5.0, 6.0, 7.0 e 8.0.
+
+No volume atualizado, crie a nova conta administrativa, autentique-se com
+ela e limite a conta da aplicação a `readWrite` no banco configurado.
+Confira as coleções, contagens e índices antes de iniciar a API com o novo
+volume. Preserve o backup com acesso restrito até concluir a verificação.
+Em produção, a porta do MongoDB é interna à rede do Compose. Em
+desenvolvimento, a porta `27020` está disponível somente em `127.0.0.1`.
+[Procedimento de upgrade do MongoDB](https://www.mongodb.com/docs/manual/release-notes/8.0-upgrade-standalone/)
 
 ## Google reCAPTCHA v3
 

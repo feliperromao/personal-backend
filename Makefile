@@ -8,7 +8,7 @@ up:
 	docker compose up -d
 
 up-prod:
-	docker compose -f docker compose-prod.yaml up -d
+	docker compose -f docker-compose-prod.yaml up -d
 
 build:
 	docker compose up -d --build --renew-anon-volumes personal_app

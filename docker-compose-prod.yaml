@@ -1,5 +1,3 @@
-version: '3.7'
-
 networks:
   personal_network:
     name: personal_network
@@ -11,30 +9,44 @@ services:
     restart: unless-stopped
     extra_hosts:
       - "host.docker.internal:host-gateway"
-    depends_on: 
-      - personal_mongo
+    depends_on:
+      personal_mongo:
+        condition: service_healthy
     env_file: ".env"
-    volumes:
-      - ./:/usr/src/app/
-      - /usr/src/app/node_modules
+    environment:
+      PORT: 3020
     networks: 
       - personal_network
     ports:
-      - ${PORT}:3020
+      - ${PORT:-3020}:3020
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3020/').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
   personal_mongo:
-    image: mongo:3.6.10
+    image: mongo:8.0
     container_name: personal_mongo
     networks:
       personal_network:
+    env_file: ".env.mongo"
     environment:
-      - MONGO_DATA_DIR=/data/db
-      - MONGO_LOG_DIR=/dev/null
-      - MONGO_INITDB_ROOT_USERNAME=${MONGODB_USER:?Defina MONGODB_USER}
-      - MONGO_INITDB_ROOT_PASSWORD=${MONGODB_PWD:?Defina MONGODB_PWD}
+      MONGODB_NAME: ${MONGODB_NAME:-personal}
+      MONGODB_USER: ${MONGODB_USER:?Defina MONGODB_USER}
+      MONGODB_PWD: ${MONGODB_PWD:?Defina MONGODB_PWD}
     volumes:
-      - ./.files/dbdata:/data/db
-    ports:
-      - '27017:27017'
-    command: mongod --smallfiles --logpath=/dev/stdout # --quiet
+      - ./.files/dbdata-v8:/data/db
+      - ./docker/mongo-init.js:/docker-entrypoint-initdb.d/personal.js:ro
+    command: ["mongod", "--auth"]
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          mongosh --quiet --host personal_mongo --authenticationDatabase admin
+          -u "$$MONGODB_USER" -p "$$MONGODB_PWD" --eval 'db.runCommand({ ping: 1 }).ok || quit(1)'
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
-    tty: true
