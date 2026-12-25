@@ -35,8 +35,8 @@ export default class TrainingsRepository {
     return await this.model.find({ personal_id });
   }
 
-  async getAllByStudent(student_id: string): Promise<Training[]> {
-    return await this.model.find({ student_id, show_to_student: true });
+  async getAllByStudent(student_id: string, personal_id: string): Promise<Training[]> {
+    return await this.model.find({ student_id, personal_id, show_to_student: true });
   }
 
   async getAllByStudentForPersonal(student_id: string, personal_id: string): Promise<Training[]> {
@@ -57,10 +57,10 @@ export default class TrainingsRepository {
   }
 
   async update(data: UpdateTrainingInput): Promise<Training> {
-    const { id } = data;
-    delete data.id;
-    await this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), data);
-    return await this.model.findById(new mongoose.Types.ObjectId(id));
+    const { id, student_id, ...fields } = data;
+    return this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), {
+      $set: { ...fields, student_id: student_id ?? null },
+    }, { new: true }).exec();
   }
 
   async delete(id: string) {
@@ -68,6 +68,7 @@ export default class TrainingsRepository {
   }
 
   async findById(id: string): Promise<Training> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return await this.model.findOne({_id: new mongoose.Types.ObjectId(id)}).exec();
   }
 }

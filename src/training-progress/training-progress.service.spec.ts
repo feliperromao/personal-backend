@@ -11,6 +11,8 @@ import { FINISH_STATUS } from './enum/finish-status.enum';
 import { EXERCISE_TYPE } from '@src/exercises/enum/exercise.type';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
+import { TrainingsService } from '@src/trainings/trainings.service';
+import { UsersService } from '@src/users/users.service';
 
 let mongod: MongoMemoryServer;
 
@@ -38,8 +40,18 @@ describe('TrainingProgressService', () => {
         MongooseModule.forFeature([{ name: Training.name, schema: TrainingSchema }]),
       ],
       providers: [
-        TrainingProgressService, TrainingProgressRepository, TrainingsRepository,
+        TrainingProgressService, TrainingProgressRepository, TrainingsRepository, TrainingsService,
         { provide: ExerciseVideoResolver, useValue: { resolve: async (item) => item } },
+        {
+          provide: UsersService,
+          useValue: {
+            findById: async (id: string) => ({
+              id,
+              type: USER_TYPE.STUDENT,
+              personal_id: { '123': 'XXX', 'student-1': 'personal-1', 'student-123': 'personal-123', 'student-owner': 'personal-123' }[id],
+            }),
+          },
+        },
       ],
     }).compile();
 
@@ -245,6 +257,15 @@ describe('TrainingProgressService', () => {
 
     await expect(service.startTraining(training.id, "another-personal", USER_TYPE.PERSONAL))
       .rejects.toThrow("Training is not available for this user");
+  });
+
+  it('refuses to start a legacy training assigned by a different personal', async () => {
+    const training = await trainingRepository.create({
+      name: 'Legacy assignment', show_to_student: true, personal_id: 'other-personal', student_id: 'student-123',
+    });
+    await expect(service.startTraining(training.id, 'student-123', USER_TYPE.STUDENT))
+      .rejects.toThrow('Training is not available for this user');
+    expect(await service.getCurrentTraining('student-123')).toBeNull();
   });
 
   it("should reject finishing or canceling another user's execution", async () => {

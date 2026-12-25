@@ -28,12 +28,15 @@ export class TrainingsService {
     return this.videos.resolveAll(items.map(item => TrainingFactory.create(item)));
   }
 
-  async getAllByStudent(student_id: string): Promise<Training[]> {
-    const items = await this.repository.getAllByStudent(student_id);
+  async getAllByStudent(studentId: string): Promise<Training[]> {
+    const personalId = await this.studentPersonalId(studentId);
+    if (!personalId) return [];
+    const items = await this.repository.getAllByStudent(studentId, personalId);
     return this.videos.resolveAll(items.map(item => TrainingFactory.create(item)));
   }
 
   async getAllByStudentForPersonal(studentId: string, personalId: string): Promise<Training[]> {
+    if (await this.studentPersonalId(studentId) !== personalId) return [];
     const items = await this.repository.getAllByStudentForPersonal(studentId, personalId);
     return this.videos.resolveAll(items.map(item => TrainingFactory.create(item)));
   }
@@ -47,15 +50,21 @@ export class TrainingsService {
   }
 
   async getByIdForExecutor(trainingId: string, executorId: string, executorType: USER_TYPE): Promise<Training> {
-    const training = await this.getById(trainingId);
-    const canAccess = executorType === USER_TYPE.PERSONAL
-      ? training.personal_id === executorId
-      : training.student_id === executorId && training.show_to_student;
+    return this.videos.resolve(await this.getTrainingForExecution(trainingId, executorId, executorType));
+  }
 
-    if (!canAccess) {
+  async getTrainingForExecution(trainingId: string, executorId: string, executorType: USER_TYPE): Promise<Training> {
+    const document = await this.repository.findById(trainingId);
+    if (!document) throw new NotFoundException(`Training not found (id: ${trainingId})`);
+    const ownTraining = executorType === USER_TYPE.PERSONAL && document.personal_id === executorId;
+    const assignedTraining = executorType === USER_TYPE.STUDENT
+      && document.student_id === executorId
+      && document.show_to_student
+      && await this.studentPersonalId(executorId) === document.personal_id;
+    if (!ownTraining && !assignedTraining) {
       throw new ForbiddenException('Training is not available for this user');
     }
-    return training;
+    return TrainingFactory.create(document);
   }
 
   async create(data: CreateTrainingInput): Promise<Training> {
@@ -64,7 +73,9 @@ export class TrainingsService {
       const resource = subscription.max_training === 1 ? 'treino' : 'treinos';
       throw new BadRequestException(`Limite de ${subscription.max_training} ${resource} do plano ${subscription.name} atingido.`);
     }
-    const created = await this.repository.create(this.normalizeStudent(data));
+    const training = this.normalizeStudent(data);
+    await this.validateAssignment(training.student_id, training.personal_id);
+    const created = await this.repository.create(training);
     return this.videos.resolve(TrainingFactory.create(created));
   }
 
@@ -77,15 +88,9 @@ export class TrainingsService {
       throw new ForbiddenException('Este treino pertence a outro personal.');
     }
     const original = TrainingFactory.create(document);
-    const studentId = options.student_id;
-    if (studentId) {
-      const student = await this.usersService.findById(studentId);
-      if (student?.type !== USER_TYPE.STUDENT || student.personal_id !== personalId) {
-        throw new BadRequestException('Selecione um aluno da sua lista.');
-      }
-      if (student.id === original.student_id) {
-        throw new BadRequestException('Selecione outro aluno ou deixe a cópia sem aluno.');
-      }
+    const studentId = options.student_id?.trim();
+    if (studentId && studentId === original.student_id) {
+      throw new BadRequestException('Selecione outro aluno ou deixe a cópia sem aluno.');
     }
 
     return this.create({
@@ -107,7 +112,11 @@ export class TrainingsService {
     if (existing.personal_id !== data.personal_id) {
       throw new ForbiddenException('Training does not belong to this personal');
     }
-    return this.videos.resolve(TrainingFactory.create(await this.repository.update(this.normalizeStudent(data))));
+    const training = this.normalizeStudent(data);
+    await this.validateAssignment(training.student_id, training.personal_id);
+    const updated = await this.repository.update(training);
+    if (!updated) throw new NotFoundException(`Training not found (id: ${data.id})`);
+    return this.videos.resolve(TrainingFactory.create(updated));
   }
 
   async delete(id: string, personalId?: string): Promise<boolean>{
@@ -120,6 +129,17 @@ export class TrainingsService {
     }
     await this.repository.delete(id);
     return true;
+  }
+
+  private async studentPersonalId(studentId: string): Promise<string | undefined> {
+    const student = await this.usersService.findById(studentId);
+    return student?.type === USER_TYPE.STUDENT ? student.personal_id ?? undefined : undefined;
+  }
+
+  private async validateAssignment(studentId: string | undefined, personalId: string): Promise<void> {
+    if (studentId && await this.studentPersonalId(studentId) !== personalId) {
+      throw new BadRequestException('Selecione um aluno da sua lista.');
+    }
   }
 
   private normalizeStudent<T extends CreateTrainingInput | UpdateTrainingInput>(data: T): T {

@@ -44,7 +44,14 @@ describe('TrainingsService', () => {
         {
           provide: UsersService,
           useValue: {
-            findById: jest.fn().mockResolvedValue(null),
+            findById: jest.fn(async (id: string) => {
+              const personal_id = {
+                '123': 'XXX', 'other-student': 'XXX',
+                STUDENT_XXX: 'XXX', STUDENT_YYY: 'XXX',
+                destination: 'XXX', outsider: 'other-personal',
+              }[id];
+              return personal_id ? { id, type: USER_TYPE.STUDENT, personal_id } : null;
+            }),
             getSubscriptionLimits: jest.fn().mockResolvedValue({
               id: 'plan-1', name: 'Teste', max_students: 100,
               max_exercises: 100, max_training: 100, price_brl: 49.9,
@@ -133,25 +140,35 @@ describe('TrainingsService', () => {
     const published = await service.create(input);
     const draft = await service.create({ ...input, show_to_student: false });
     await service.create({ ...input, student_id: 'other-student' });
-    await service.create({ ...input, personal_id: 'other-personal', show_to_student: false });
+    const legacy = await repository.create({ ...input, personal_id: 'other-personal' });
 
     const managed = await service.getAllByStudentForPersonal(input.student_id, input.personal_id);
     expect(managed.map(({ id }) => id).sort()).toEqual([published.id, draft.id].sort());
     await expect(service.getAllByStudent(input.student_id)).resolves.toEqual([published]);
+    await expect(service.getAllByStudentForPersonal(input.student_id, 'other-personal')).resolves.toEqual([]);
+    await expect(service.getByIdForExecutor(legacy.id, input.student_id, USER_TYPE.STUDENT)).rejects.toThrow('Training is not available');
   });
 
   it.each([false, true])('copies to another student with publication set to %s', async (published) => {
     const original = await service.create(getTrainingData());
-    jest.mocked(usersService.findById).mockResolvedValueOnce({
-      id: 'destination', type: USER_TYPE.STUDENT, personal_id: original.personal_id,
-      name: 'Aluno', email: 'student@example.com', blocked: false, phone: '',
-    });
-
     const options = { student_id: 'destination', ...(published ? { show_to_student: true } : {}) };
     const copy = await service.copy(original.id, original.personal_id, options);
 
     expect(copy).toMatchObject({ student_id: 'destination', show_to_student: published });
     await expect(service.getAllByStudent('destination')).resolves.toEqual(published ? [copy] : []);
+  });
+
+  it('rejects foreign assignments on create and update and permits clearing an assignment', async () => {
+    const input = getTrainingData();
+    const original = await service.create(input);
+    await expect(service.create({ ...input, student_id: 'outsider' })).rejects.toThrow('Selecione um aluno da sua lista.');
+    await expect(service.update({ ...input, id: original.id, student_id: 'outsider' })).rejects.toThrow('Selecione um aluno da sua lista.');
+    await expect(service.getById(original.id)).resolves.toEqual(original);
+
+    const unassigned = await service.update({ ...input, id: original.id, student_id: ' ' });
+    expect(unassigned.student_id).toBeUndefined();
+    expect(unassigned.show_to_student).toBe(false);
+    expect(await service.getAllByStudent(input.student_id)).toEqual([]);
   });
 
   it('rejects copying a workout or assigning its copy outside the trainer account', async () => {
@@ -193,7 +210,7 @@ describe('TrainingsService', () => {
       name: "Test updated",
       description: "Test description updated",
       show_to_student: false,
-      student_id: "XXX",
+      student_id: "123",
       personal_id: "XXX",
       exercises: []
     });
@@ -213,6 +230,7 @@ describe('TrainingsService', () => {
 
   it("should get all by personal", async () => {
     const data = getTrainingData();
+    delete data.student_id;
     data.personal_id = "123ABC";
     await service.create(data);
     data.personal_id = "456ABC"

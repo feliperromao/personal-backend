@@ -1,19 +1,17 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import TrainingProgressRepository from '@src/@infra/repository/training-progress/training-progress.repository';
-import TrainingsRepository from '@src/@infra/repository/trainings/training.repository';
+import { TrainingsService } from '@src/trainings/trainings.service';
 import TrainingProgress from './training-progress.entity';
 import TrainingProgressFactory from './training-progress.factory';
-import TrainingFactory from '@src/trainings/training.factory';
 import { FINISH_STATUS } from './enum/finish-status.enum';
 import { USER_TYPE } from '@src/users/enum/user.type';
-import Training from '@src/trainings/training.entity';
 import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
 
 @Injectable()
 export class TrainingProgressService {
   constructor(
     protected readonly repository: TrainingProgressRepository,
-    protected readonly trainingRepository: TrainingsRepository,
+    private readonly trainings: TrainingsService,
     private readonly videos: ExerciseVideoResolver,
   ) { }
 
@@ -39,12 +37,7 @@ export class TrainingProgressService {
   }
 
   async startTraining(id: string, executorId: string, executorType: USER_TYPE): Promise<TrainingProgress> {
-    const training = await this.trainingRepository.findById(id);
-    if (!training) {
-      throw new NotFoundException(`Training not found (id: ${id})`);
-    };
-    const trainingEntity = TrainingFactory.create(training);
-    this.ensureCanExecute(trainingEntity, executorId, executorType);
+    const trainingEntity = await this.trainings.getTrainingForExecution(id, executorId, executorType);
     const current = await this.repository.getCurrentTraining(executorId);
     if (current) {
       throw new BadRequestException('There is already a training in progress');
@@ -144,13 +137,4 @@ export class TrainingProgressService {
     return canceled;
   }
 
-  private ensureCanExecute(training: Training, executorId: string, executorType: USER_TYPE) {
-    const canExecute = executorType === USER_TYPE.PERSONAL
-      ? training.personal_id === executorId
-      : training.student_id === executorId && training.show_to_student;
-
-    if (!canExecute) {
-      throw new ForbiddenException('Training is not available for this user');
-    }
-  }
 }
