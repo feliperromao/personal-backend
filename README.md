@@ -68,6 +68,11 @@ Cadastre o domínio do frontend no [console do reCAPTCHA](https://www.google.com
 
 O frontend carrega a chave pública em tempo de execução. Login, cadastro e redefinição de senha exigem um novo token do Google a cada envio. A API confere a ação, o domínio e a pontuação mínima de 0,5.
 
+As tentativas de autenticação são limitadas por origem e conta em janelas de
+15 minutos. Quando a API estiver atrás de um proxy, informe os CIDRs dos
+proxies de confiança em `TRUST_PROXY_CIDRS`, separados por vírgula. Com esse
+campo vazio, o limite usa o IP da conexão direta.
+
 O personal gera links de acesso para seus alunos, e o administrador gera links
 para personals. Use a origem HTTPS da aplicação em `FRONTEND_APP_URL`. Cada
 link expira em 20 minutos e substitui o link anterior da mesma conta. Envie-o

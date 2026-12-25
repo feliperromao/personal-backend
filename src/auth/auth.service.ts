@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
@@ -12,6 +13,7 @@ import { SessionsService } from './sessions/sessions.service';
 @Injectable()
 export class AuthService {
   private encrypt: EncryptPassword;
+  private readonly dummyHash: Promise<string>;
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
@@ -19,15 +21,13 @@ export class AuthService {
     private sessions: SessionsService,
   ) {
     this.encrypt = new Bcrypt();
+    this.dummyHash = this.encrypt.encrypt(randomBytes(32).toString('hex'));
   }
 
   async login(email: string, password: string) {
     const user = await this.userRepository.findByEmailWithPassword(email);
-    if (!user?.password || user.blocked) {
-      throw new UnauthorizedException("invalid credentials");
-    }
-    const compared = await this.encrypt.compare(password, user.password);
-    if (!compared){
+    const compared = await this.encrypt.compare(password, user?.password || await this.dummyHash);
+    if (!user?.password || user.blocked || !compared) {
       throw new UnauthorizedException("invalid credentials");
     }
     return this.createSession(StudentFactory.create(user), user.session_version);

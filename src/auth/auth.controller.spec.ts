@@ -5,10 +5,12 @@ import request = require('supertest');
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { RecaptchaService } from './recaptcha.service';
+import { AuthRateLimitService } from './auth-rate-limit.service';
 
 describe('reCAPTCHA nas rotas de autenticação', () => {
   let app: INestApplication;
   const originalEnv = process.env;
+  const rateLimit = { enforce: jest.fn() };
   const auth = {
     login: jest.fn().mockResolvedValue({ access_token: 'session-token', user: {} }),
     registerPersonal: jest.fn().mockResolvedValue({ access_token: 'session-token', user: {} }),
@@ -32,7 +34,7 @@ describe('reCAPTCHA nas rotas de autenticação', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [RecaptchaService, { provide: AuthService, useValue: auth }],
+      providers: [RecaptchaService, { provide: AuthService, useValue: auth }, { provide: AuthRateLimitService, useValue: rateLimit }],
     })
       .overrideGuard(AuthGuard)
       .useValue({
@@ -82,11 +84,21 @@ describe('reCAPTCHA nas rotas de autenticação', () => {
 
   it('exige um token nos três fluxos antes de chamar o serviço de conta', async () => {
     const api = request(app.getHttpServer());
-    await api.post('/auth/login').send(credentials).expect(403);
-    await api.post('/auth/register-personal').send(account).expect(403);
-    await api.post('/auth/change-password').send(passwords).expect(403);
+    await api.post('/auth/login').send(credentials).expect(400);
+    await api.post('/auth/register-personal').send(account).expect(400);
+    await api.post('/auth/change-password').send(passwords).expect(400);
     expect(fetch).not.toHaveBeenCalled();
     for (const operation of Object.values(auth)) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it('rejeita campos inválidos antes de validar CAPTCHA ou consumir o limite', async () => {
+    const api = request(app.getHttpServer());
+    const recaptcha_token = 'token-de-teste';
+    await api.post('/auth/login').send({ ...credentials, email: { invalid: true }, recaptcha_token }).expect(400);
+    await api.post('/auth/login').send({ ...credentials, password: 12345678, recaptcha_token }).expect(400);
+    await api.post('/auth/change-password').send({ ...passwords, password: 'á'.repeat(37), recaptcha_token }).expect(400);
+    expect(rateLimit.enforce).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it.each([

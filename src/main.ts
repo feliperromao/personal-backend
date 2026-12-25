@@ -1,12 +1,15 @@
 import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import type { Request } from 'express';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 
 const APP_PORT = process.env.PORT || 3020;
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  const proxies = process.env.TRUST_PROXY_CIDRS?.split(',').map(value => value.trim()).filter(Boolean);
+  if (proxies?.length) app.set('trust proxy', proxies);
   const frontendCors = {
     origin: process.env.FRONTEND_APP_URL || 'http://localhost:3003',
     methods: 'GET,POST,PUT,PATCH,DELETE,OPTIONS',

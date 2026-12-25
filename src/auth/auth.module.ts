@@ -5,16 +5,19 @@ import { JwtModule } from '@nestjs/jwt';
 import { UsersModule } from '@src/users/users.module';
 import { readAppKey } from '@src/config/environment';
 import { RecaptchaService } from './recaptcha.service';
+import { MongooseModule } from '@nestjs/mongoose';
+import { authAttemptModel, authAttemptSchema, AuthRateLimitService } from './auth-rate-limit.service';
 
 @Module({
   imports: [
     UsersModule,
+    MongooseModule.forFeature([{ name: authAttemptModel, schema: authAttemptSchema }]),
     JwtModule.register({
       secret: readAppKey(process.env.APP_KEY),
       signOptions: { expiresIn: '15m' },
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, RecaptchaService]
+  providers: [AuthService, RecaptchaService, AuthRateLimitService]
 })
 export class AuthModule {}

@@ -1,22 +1,17 @@
-import { IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsString, Matches } from 'class-validator';
+import { IsPassword, IsRecaptchaToken } from './password-constraints';
 
 export class RedeemAccessLinkDto {
   @IsString()
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   token: string;
 
-  @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @IsPassword()
   password: string;
 
-  @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @IsPassword()
   confirm_password: string;
 
-  @IsString()
-  @MinLength(1)
-  @MaxLength(8192)
+  @IsRecaptchaToken()
   recaptcha_token: string;
 }

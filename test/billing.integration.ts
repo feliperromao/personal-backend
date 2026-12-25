@@ -365,6 +365,16 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     await students(second.body.access_token).expect(200);
   });
 
+  await t.test('limita tentativas simultâneas de login para a mesma conta', async () => {
+    const results = await Promise.all(Array.from({ length: 10 }, (_, index) => api.post('/auth/login').send({
+      email: index % 2 === 0 ? 'unregistered@example.com' : 'Unregistered@example.com',
+      password: 'synthetic-failure',
+      recaptcha_token: 'login',
+    })));
+    assert.equal(results.filter(result => result.status === 401).length, 8);
+    assert.equal(results.filter(result => result.status === 429).length, 2);
+  });
+
   await t.test('admin concede acesso por prazo determinado sem abrir checkout', async () => {
     const trialPlan = await createPlan('Plano de teste', 49.9, 3);
     const { body: personal } = await register('trial@example.com', trialPlan).expect(201);

@@ -1,5 +1,4 @@
 import {
-  Allow,
   IsEmail,
   IsMongoId,
   IsString,
@@ -7,6 +6,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsPassword, IsRecaptchaToken } from './password-constraints';
 
 export class RegisterPersonalDto {
   @IsString()
@@ -18,9 +18,7 @@ export class RegisterPersonalDto {
   @MaxLength(254)
   email: string;
 
-  @IsString()
-  @MinLength(8)
-  @MaxLength(72)
+  @IsPassword()
   password: string;
 
   @IsString()
@@ -33,6 +31,6 @@ export class RegisterPersonalDto {
 }
 
 export class RegisterPersonalRequestDto extends RegisterPersonalDto {
-  @Allow()
-  recaptcha_token?: unknown;
+  @IsRecaptchaToken()
+  recaptcha_token: string;
 }
