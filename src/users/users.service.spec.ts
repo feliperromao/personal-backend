@@ -197,25 +197,6 @@ describe('UsersService', () => {
     expect((await service.findById(student.id)).show_workout_timer).toBe(false);
   });
 
-  it("should delete user", async () => {
-    const user = await service.createStudent({
-      email: "student_test@mail.com",
-      name: "student_test",
-      password: "XXXXXXXX",
-      personal_id: "6719412f0024cd0c7a0bb59d",
-      birthdate: "2024-01-01",
-      blocked: false,
-      confirm_password: "XXXXXXXX",
-      height: 190,
-      weight: 60,
-      phone: "55859999999",
-      monthly_value_brl: 85
-    });
-    await service.listAllByPersonal("6719412f0024cd0c7a0bb59d")
-    await service.deleteStudent(user.id, user.personal_id);
-    const userDeleted = await service.findByEmail(user.email);
-    expect(userDeleted).toBeNull();
-  })
 });
 
 

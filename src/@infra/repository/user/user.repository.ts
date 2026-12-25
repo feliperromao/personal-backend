@@ -11,6 +11,7 @@ import { listQueryTimeoutMs, literalSearch } from '@src/@shared/pagination/searc
 
 type StudentAnamnesisAccess = { personal_id: string } | { show_anamnesis: true; blocked: false };
 type StudentMeasurementsAccess = { personal_id: string } | { show_measurements: true; blocked: false };
+const activeProfile = { deletion_pending_at: { $exists: false } };
 
 type UserUpdate = Partial<Pick<User, 'name' | 'email' | 'phone' | 'password' | 'blocked' |
   'subscription_id' | 'pending_subscription_id' | 'subscription_trial' | 'initial_plan_assigned' | 'payment_checkout'>>;
@@ -50,7 +51,7 @@ export class UserRepository {
   }
 
   async findAll(): Promise<User[]> {
-    return await this.model.find().exec();
+    return await this.model.find(activeProfile).exec();
   }
 
   async getAllPersonals(): Promise<User[]> {
@@ -59,19 +60,20 @@ export class UserRepository {
 
   async listAllByPersonal(personal_id) {
     const fieldsSelection = {id: true, name: true, email: true, blocked: true };
-    return this.model.find({ personal_id }, fieldsSelection).maxTimeMS(listQueryTimeoutMs).exec();
+    return this.model.find({ personal_id, ...activeProfile }, fieldsSelection).maxTimeMS(listQueryTimeoutMs).exec();
   }
 
   findStudentsForFinance(personalId: string, studentId?: string) {
     return this.model.find({
       personal_id: personalId,
       type: USER_TYPE.STUDENT,
+      ...activeProfile,
       ...(studentId && { _id: new mongoose.Types.ObjectId(studentId) }),
     }, { name: 1, blocked: 1, monthly_value_brl: 1 }).lean().exec();
   }
 
   async countStudents(personal_id: string): Promise<number> {
-    return await this.model.countDocuments({ personal_id: personal_id }).exec();
+    return await this.model.countDocuments({ personal_id, ...activeProfile }).exec();
   }
 
   async countPersonalsBySubscription(subscription_id: string): Promise<number> {
@@ -89,6 +91,7 @@ export class UserRepository {
     const skip = (page - 1) * limit;
     const filter = {
       personal_id,
+      ...activeProfile,
       ...(search && { name: literalSearch(search) }),
     };
 
@@ -99,7 +102,7 @@ export class UserRepository {
 
   async findById(id: string): Promise<User> {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
-    return this.model.findById(new mongoose.Types.ObjectId(id)).exec();
+    return this.model.findOne({ _id: new mongoose.Types.ObjectId(id), ...activeProfile }).exec();
   }
 
   async clear(): Promise<void> {
@@ -113,21 +116,21 @@ export class UserRepository {
   async updateStudent(id: string, personalId: string, data: User): Promise<User | null> {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return this.model.findOneAndUpdate({
-      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId, ...activeProfile,
     }, data, { returnDocument: 'after' }).exec();
   }
 
   findStudentAnamnesis(id: string, access: StudentAnamnesisAccess) {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return this.model.findOne({
-      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, ...access,
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, ...access, ...activeProfile,
     }, { anamnesis: 1, _id: 0 }).lean().exec();
   }
 
   async saveStudentAnamnesis(id: string, personalId: string, anamnesis: StudentAnamnesis): Promise<boolean> {
     if (!mongoose.Types.ObjectId.isValid(id)) return false;
     const result = await this.model.updateOne({
-      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId, ...activeProfile,
     }, { $set: { anamnesis } }).exec();
     return result.matchedCount === 1;
   }
@@ -135,7 +138,7 @@ export class UserRepository {
   findStudentMeasurements(id: string, access: StudentMeasurementsAccess) {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return this.model.findOne({
-      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, ...access,
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, ...access, ...activeProfile,
     }, { measurements: 1, _id: 0 }).lean().exec();
   }
 
@@ -143,7 +146,7 @@ export class UserRepository {
     if (!mongoose.Types.ObjectId.isValid(id)) return false;
     const entry = { $literal: measurement };
     const result = await this.model.updateOne({
-      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
+      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId, ...activeProfile,
     }, [{
       $set: {
         measurements: {
@@ -251,11 +254,4 @@ export class UserRepository {
     };
   }
 
-  async deleteStudent(id: string, personalId: string): Promise<boolean> {
-    if (!mongoose.Types.ObjectId.isValid(id)) return false;
-    const result = await this.model.deleteOne({
-      _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
-    }).exec();
-    return result.deletedCount === 1;
-  }
 }

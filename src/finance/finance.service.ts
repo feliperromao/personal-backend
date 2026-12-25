@@ -39,7 +39,11 @@ export class FinanceService {
   async getMonth(personalId: string, month: string) {
     const [students, payments] = await Promise.all([
       this.users.findStudentsForFinance(personalId),
-      this.payments.find({ personal_id: personalId, month }).lean().exec(),
+      this.payments.find({
+        personal_id: personalId,
+        month,
+        $or: [{ retention_expires_at: { $exists: false } }, { retention_expires_at: { $gt: new Date() } }],
+      }).lean().exec(),
     ]);
     const rows = new Map<string, FinanceRow>();
 
@@ -61,7 +65,7 @@ export class FinanceService {
     for (const payment of payments) {
       const row = rows.get(payment.student_id) ?? {
         student_id: payment.student_id,
-        name: studentNames.get(payment.student_id) ?? payment.student_name,
+        name: studentNames.get(payment.student_id) ?? 'Aluno removido',
         active: false,
         monthly_fee_cents: null,
         payment: null,
@@ -111,14 +115,13 @@ export class FinanceService {
       $set: {
         amount_cents: payment.amount_cents,
         method: payment.method,
-        ...(student && { student_name: student.name }),
       },
     };
 
     if (canCreate) await this.payments.init();
     try {
       const result = await this.payments
-        .updateOne(filter, update, { upsert: Boolean(canCreate) })
+        .updateOne(filter, update, { upsert: Boolean(canCreate), timestamps: Boolean(student) })
         .exec();
       if (!result.matchedCount && !result.upsertedCount) {
         throw new NotFoundException(

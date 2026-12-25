@@ -108,6 +108,16 @@ Use `ASAAS_ENVIRONMENT=production`, credenciais da conta de produção e `FRONTE
 
 A chave usada pela API também precisa consultar cobranças em `GET /v3/payments`. A API guarda cada evento de checkout autenticado no MongoDB antes de confirmar a entrega. O processo de conciliação retoma os eventos pendentes e consulta a Asaas pela referência de checkouts cuja criação ficou sem resposta. Antes de liberar em produção, confirme no Sandbox que a conta envia a referência ou a URL de retorno no evento de criação e que a cobrança liquidada pode ser consultada pela mesma referência com o campo `checkoutSession`. Acompanhe eventos do MongoDB na coleção `checkoutinboxevents` sem `processedAt` que acumularem tentativas e confira os pagamentos correspondentes no painel da Asaas.
 
+## Retenção após exclusão de aluno
+
+- **Conta e dados de saúde.** A exclusão pelo personal responsável revoga o acesso e elimina o perfil, as credenciais, a anamnese e as medidas do cadastro. Um registro temporário mantém os identificadores necessários para concluir a limpeza.
+- **Treinos e progresso.** As fichas atribuídas, as execuções vinculadas e as sessões de autenticação do aluno são eliminadas. O catálogo de exercícios e as fichas sem vínculo com o aluno são preservados.
+- **Financeiro.** O histórico gerencial mantém a competência, o valor e a forma de pagamento por 24 meses completos após a competência. A limpeza remove nome, identificador do aluno e datas exatas do registro. Cada pagamento passa a usar um identificador próprio e aparece como “Aluno removido”. A API oculta registros expirados e o índice TTL do MongoDB os elimina. Esse prazo é uma política do histórico gerencial do aplicativo.
+
+A exclusão retorna `204` depois de registrar a solicitação e retirar o acesso. A API tenta limpar as coleções imediatamente e repete a limpeza em segundo plano após um minuto para capturar gravações que já estavam em andamento. Falhas deixam o registro temporário disponível para novas tentativas após reinício. Monitore usuários com `deletion_pending_at` vencido e os avisos de limpeza pendente.
+
+Inventarie separadamente as referências órfãs anteriores a essa versão. A tela financeira já oculta os nomes de quem não tem mais cadastro. Aplique a política de retenção aos backups com acesso restrito e revise as exclusões ocorridas depois da data de qualquer backup restaurado, antes de reabrir a aplicação.
+
 O contrato `PaymentProvider` em `src/billing/payment-provider.ts` define criação, cancelamento e leitura autenticada de webhooks. Para trocar de provedor, implemente o contrato e registre o adaptador no `BillingModule` com o nome correspondente em `PAYMENT_PROVIDER`.
 
 ## Vídeos dos exercícios

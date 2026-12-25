@@ -47,3 +47,4 @@ export class Training extends Document {
 }
 
 export const TrainingSchema = SchemaFactory.createForClass(Training);
+TrainingSchema.index({ student_id: 1 });

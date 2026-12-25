@@ -12,13 +12,17 @@ import { CreateSudentInput } from './input/create-student.input';
 import { UpdateSudentInput } from './input/update-student.input';
 import { StudentAnamnesisInput } from './input/student-anamnesis.input';
 import { StudentMeasurementInput } from './input/student-measurement.input';
+import { StudentDeletionService } from './student-deletion.service';
 
 @Controller('students')
 @Roles(USER_TYPE.PERSONAL)
 @UseGuards(AuthGuard, RolesGuard)
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class StudentsController {
-  constructor(private usersService: UsersService) { }
+  constructor(
+    private readonly usersService: UsersService,
+    private readonly deletion: StudentDeletionService,
+  ) {}
 
   @Get("/")
   @HttpCode(HttpStatus.OK)
@@ -130,6 +134,6 @@ export class StudentsController {
   @Delete("/:id")
   @HttpCode(204)
   async deleteStudent(@Headers('user_id') personalId: string, @Param('id') id: string) {
-    return this.usersService.deleteStudent(id, personalId);
+    return this.deletion.requestRemoval(id, personalId);
   }
 }

@@ -9,8 +9,11 @@ export class StudentPayment {
   @Prop({ required: true })
   student_id: string;
 
-  @Prop({ required: true })
-  student_name: string;
+  @Prop()
+  student_name?: string;
+
+  @Prop({ type: Date, expires: 0 })
+  retention_expires_at?: Date;
 
   @Prop({ required: true })
   month: string;
@@ -28,3 +31,4 @@ StudentPaymentSchema.index(
   { personal_id: 1, month: 1, student_id: 1 },
   { unique: true },
 );
+StudentPaymentSchema.index({ personal_id: 1, student_id: 1 });

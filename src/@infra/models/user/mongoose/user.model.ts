@@ -92,6 +92,9 @@ export class User extends Document {
   @Prop({ required: true })
   blocked: boolean;
 
+  @Prop({ type: Date, select: false })
+  deletion_pending_at?: Date;
+
   @Prop({ required: true })
   phone: string;
 
@@ -128,3 +131,4 @@ UserSchema.index({ access_link_hash: 1 }, { unique: true, sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.providerId': 1 }, { sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.reference': 1 }, { sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.state': 1, 'payment_checkout.nextReconcileAt': 1 }, { sparse: true });
+UserSchema.index({ deletion_pending_at: 1 }, { sparse: true });

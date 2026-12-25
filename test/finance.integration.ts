@@ -4,6 +4,11 @@ import { SessionsService } from '@src/auth/sessions/sessions.service';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
+import { Training } from '@src/@infra/models/training/mongoose/training.model';
+import { TrainingProgress } from '@src/@infra/models/training-progress/mongoose/training-progress.model';
+import { StudentPayment } from '@src/@infra/models/student-payment/mongoose/student-payment.model';
+import { Session } from '@src/auth/sessions/session.model';
+import { StudentDeletionService } from '@src/students/student-deletion.service';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { Model, Types } from 'mongoose';
 import { strict as assert } from 'node:assert';
@@ -180,7 +185,63 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
   await users.updateOne({ _id: studentId }, { blocked: true });
   const edited = { amount_cents: 15050, method: 'CASH' };
   await api.put(paymentUrl).auth(trainer, auth).send(edited).expect(204);
-  await users.deleteOne({ _id: studentId });
+  const studentsUrl = `/students/${studentId}`;
+  const trainings = app.get<Model<Training>>(getModelToken(Training.name));
+  const progress = app.get<Model<TrainingProgress>>(getModelToken(TrainingProgress.name));
+  const payments = app.get<Model<StudentPayment>>(getModelToken(StudentPayment.name));
+  const sessions = app.get<Model<Session>>(getModelToken(Session.name));
+  const workout = { personal_id: personalId.toString(), name: 'Treino com dados do aluno', show_to_student: true };
+  const [assigned, unrelated] = await trainings.create([
+    { ...workout, _id: new Types.ObjectId(), student_id: studentId.toString() },
+    { ...workout, _id: new Types.ObjectId(), student_id: blockedStudentId.toString() },
+  ]);
+  const progressData = { personal_id: personalId.toString(), name: assigned.name };
+  await payments.updateOne({ student_id: studentId.toString() }, { $set: { student_name: 'Camila Ribeiro' } });
+  const rowBeforeDeletion = await payments.findOne({ student_id: studentId.toString() }).lean();
+  assert.equal(rowBeforeDeletion.student_name, 'Camila Ribeiro');
+  await progress.create([
+    { ...progressData, _id: new Types.ObjectId(), training_id: assigned.id, student_id: studentId.toString() },
+    { ...progressData, _id: new Types.ObjectId(), training_id: assigned.id, executor_id: studentId.toString() },
+    { ...progressData, _id: new Types.ObjectId(), training_id: unrelated.id, executor_id: blockedStudentId.toString() },
+  ]);
+  const studentToken = await token(studentId);
+
+  await api.delete(studentsUrl).auth(other, auth).expect(404);
+  assert.equal(await trainings.countDocuments({ _id: assigned._id }), 1);
+  t.mock.method(payments, 'updateOne', () => { throw new Error('Falha após excluir o progresso'); }, { times: 1 });
+  await api.delete(studentsUrl).auth(trainer, auth).expect(204);
+  const pending = await users.findById(studentId).select('+deletion_pending_at +password').lean();
+  assert.ok(pending.deletion_pending_at);
+  assert.equal(pending.name, undefined);
+  assert.equal(pending.password, undefined);
+  assert.notEqual(pending.email, `${studentId}@example.test`);
+  await api.get('/students/me/anamnesis/access').auth(studentToken, auth).expect(401);
+  const listed = await api.get('/students/list-all').auth(trainer, auth).expect(200);
+  assert.equal(listed.body.some(student => student.id === studentId.toString()), false);
+  assert.equal(await sessions.countDocuments({ user_id: studentId.toString() }), 0);
+  assert.equal(await trainings.countDocuments({ _id: assigned._id }), 0);
+  assert.equal(await trainings.countDocuments({ _id: unrelated._id }), 1);
+  assert.equal(await progress.countDocuments({ training_id: assigned.id }), 0);
+  assert.equal(await progress.countDocuments({ training_id: unrelated.id }), 1);
+  assert.equal(await payments.countDocuments({ student_id: studentId.toString() }), 1);
+  assert.equal((await api.get(monthUrl).auth(trainer, auth).expect(200)).body.students[0].name, 'Aluno removido');
+
+  // Represent an execution that started before the account was removed.
+  await progress.create({ ...progressData, _id: new Types.ObjectId(), training_id: assigned.id, executor_id: studentId.toString() });
+  await users.updateOne({ _id: studentId }, { $set: { deletion_pending_at: new Date(0) } });
+  const removal = app.get(StudentDeletionService);
+  await removal['resumePending']();
+  await removal['resumePending']();
+  assert.equal(await users.findById(studentId), null);
+  assert.equal(await progress.countDocuments({ training_id: assigned.id }), 0);
+  assert.equal(await payments.countDocuments({ student_id: studentId.toString() }), 0);
+  const receipt = await payments.findById(rowBeforeDeletion._id).lean();
+  assert.notEqual(receipt.student_id, studentId.toString());
+  assert.notEqual(receipt.student_id, receipt._id.toString());
+  assert.equal(receipt.student_name, undefined);
+  assert.equal(Object.hasOwn(receipt, 'createdAt'), false);
+  assert.equal(Object.hasOwn(receipt, 'updatedAt'), false);
+  assert.equal(receipt.retention_expires_at.toISOString(), '2028-03-01T00:00:00.000Z');
   const history = await api.get(monthUrl).auth(trainer, auth).expect(200);
   assert.deepEqual(history.body.totals, {
     expected_cents: 0,
@@ -189,14 +250,14 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
     unpaid_count: 0,
   });
   assert.deepEqual(history.body.students[0], {
-    student_id: studentId.toString(),
+    student_id: receipt.student_id,
     monthly_fee_cents: null,
-    name: 'Camila Ribeiro',
+    name: 'Aluno removido',
     active: false,
     payment: edited,
   });
 
-  await api.delete(paymentUrl).auth(trainer, auth).expect(204);
+  await api.delete(`${monthUrl}/students/${receipt.student_id}`).auth(trainer, auth).expect(204);
   const removed = await api.get(monthUrl).auth(trainer, auth).expect(200);
   assert.equal(removed.body.totals.received_cents, 0);
   assert.deepEqual(removed.body.students, []);

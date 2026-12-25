@@ -243,10 +243,6 @@ export class UsersService {
     return SubscriptionFactory.create(document);
   }
 
-  async deleteStudent(id: string, personalId: string): Promise<void> {
-    if (!(await this.repository.deleteStudent(id, personalId))) throw new NotFoundException('Aluno não encontrado.');
-  }
-
   async changePassword(userId: string, currentHash: string, password: string): Promise<boolean> {
     const encryptedPassword = await this.encrypt.encrypt(password);
     return this.repository.updatePassword(userId, currentHash, encryptedPassword);
