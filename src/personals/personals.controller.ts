@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Param, Post, Put, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { AuthGuard } from '@src/guards/auth.guard';
 import { Roles } from '@src/guards/roles.decorator';
 import { RolesGuard } from '@src/guards/roles.guard';
@@ -39,6 +39,12 @@ export class PersonalsController {
   @Put('/:id/trial')
   async grantPersonalTrial(@Param('id') id: string, @Body() body: GrantPersonalTrialDto) {
     return this.usersService.grantPersonalPlanTrial(id, body.subscription_id, body.duration_days);
+  }
+
+  @Post(':id/access-link')
+  @Header('Cache-Control', 'no-store')
+  async issueAccessLink(@Param('id') id: string) {
+    return this.usersService.issueAccessLink(id, USER_TYPE.PERSONAL);
   }
 
   @Delete("/:id")

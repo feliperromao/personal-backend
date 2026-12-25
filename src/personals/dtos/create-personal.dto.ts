@@ -9,10 +9,6 @@ export class CreatePersonalDto {
   email: string;
 
   @IsString()
-  @MinLength(8)
-  password: string;
-
-  @IsString()
   phone: string;
 
   @IsBoolean()

@@ -41,7 +41,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
         const params = new URLSearchParams(String(init.body));
         assert.equal(params.get('secret'), process.env.RECAPTCHA_SECRET_KEY);
         const action = params.get('response');
-        assert.ok(action === 'login' || action === 'register_personal');
+        assert.ok(['login', 'register_personal', 'change_password'].includes(action));
         return Response.json({ success: true, action, hostname: 'localhost', score: 0.9 });
       }
       assert.equal(
@@ -193,7 +193,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       );
       const active = responses.find((response) => response.status === 201).body;
       assert.equal(active.user.subscription_id, free);
-      assert.equal(active.user.password_change_pending, true);
+      assert.equal(active.user.password_change_pending, false);
       assert.equal(active.user.password, undefined);
       await students(active.access_token).expect(200);
       assert.equal(attempts.length, 0);
@@ -293,15 +293,21 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
   await t.test(
     'plano do admin aparece no primeiro acesso e a confirmação preserva bloqueios administrativos',
     async () => {
-      const data = account('admin-created@example.com', higher);
+      const { password, ...data } = account('admin-created@example.com', higher);
       const { body: created } = await api
         .post('/personals')
         .auth(admin.access_token, { type: 'bearer' })
         .send(data)
         .expect(201);
+      const { body: link } = await api.post(`/personals/${created.data.id}/access-link`)
+        .auth(admin.access_token, { type: 'bearer' }).expect(201);
+      await api.post('/auth/redeem-access-link').send({
+        token: new URLSearchParams(new URL(link.url).hash.slice(1)).get('token'),
+        password, confirm_password: password, recaptcha_token: 'change_password',
+      }).expect(200);
       const { body: personal } = await api
         .post('/auth/login')
-        .send({ email: data.email, password: data.password, recaptcha_token: 'login' })
+        .send({ email: data.email, password, recaptcha_token: 'login' })
         .expect(200);
       assert.equal(personal.user.pending_subscription_id, higher);
       assert.equal(
@@ -392,8 +398,6 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       name: `Aluno ${number}`,
       email: `trial-student-${number}@example.com`,
       phone: '85999999999',
-      password: 'password-test',
-      confirm_password: 'password-test',
       birthdate: '2000-01-01',
       weight: 70,
       height: 170,
@@ -439,7 +443,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     const create = (path: string) => api.post(path).auth(personal.access_token, { type: 'bearer' });
     const createStudent = (number: number) => create('/students').send({
       name: `Aluno ${number}`, email: `flexible-student-${number}@example.com`, phone: '85999999999',
-      password: 'password-test', confirm_password: 'password-test', birthdate: '2000-01-01',
+      birthdate: '2000-01-01',
       weight: 70, height: 170, monthly_value_brl: 0, blocked: false,
     });
     const createExercise = (name: string) => create('/exercises').send({ name, type: 'Peito', rest: 60, series: 3 });

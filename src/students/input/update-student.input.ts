@@ -12,16 +12,6 @@ export class UpdateSudentInput {
 
   @IsString()
   @IsOptional()
-  @MinLength(8)
-  password?: string;
-
-  @IsString()
-  @IsOptional()
-  @MinLength(8)
-  confirm_password?: string;
-
-  @IsString()
-  @IsOptional()
   phone?: string;
 
   @IsString()

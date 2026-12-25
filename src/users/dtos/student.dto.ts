@@ -4,8 +4,8 @@ import { StudentMeasurementInput } from '@src/students/input/student-measurement
 export interface StudentDto {
   name: string;
   email: string;
-  password: string;
-  confirm_password: string;
+  password?: string;
+  confirm_password?: string;
   personal_id: string;
   phone: string;
   birthdate: string;

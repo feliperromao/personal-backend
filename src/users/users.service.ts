@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { UserRepository } from '../@infra/repository/user/user.repository';
 import { StudentDto } from './dtos/student.dto';
 import EncryptPassword from '@src/@infra/encrypt/encrypt.interface';
@@ -59,6 +59,11 @@ export class UsersService {
     return StudentFactory.create(model)
   }
 
+  async findSessionUser(id: string) {
+    const model = await this.repository.findById(id);
+    return model && { ...StudentFactory.create(model), session_version: model.session_version };
+  }
+
   async createStudent(data: StudentDto): Promise<StudentResponseDto> {
     if (data.password !== data.confirm_password) {
       throw new BadRequestException("Senhas invalidas");
@@ -77,7 +82,7 @@ export class UsersService {
       type: USER_TYPE.STUDENT,
       ...(anamnesis && { anamnesis: prepareStudentAnamnesis(anamnesis) }),
       ...(initial_measurement && { measurements: [prepareStudentMeasurement(randomUUID(), initial_measurement)] }),
-    });
+    }, true);
   }
 
   async getStudentAnamnesis(studentId: string, personalId: string): Promise<StudentAnamnesis | null> {
@@ -124,7 +129,7 @@ export class UsersService {
     return history.reverse().sort((a, b) => b.measured_on.localeCompare(a.measured_on));
   }
 
-  async createPersonal(data: PersonalDto, assignedByAdmin = true): Promise<UserResponseDto> {
+  async createPersonal(data: Omit<PersonalDto, 'password'> & { password?: string }, assignedByAdmin = true): Promise<UserResponseDto> {
     const plan = await this.getSelectedPlan(data.subscription_id);
     const requiresPayment = plan.price_brl > 0;
     return await this.createUser({
@@ -133,21 +138,19 @@ export class UsersService {
       subscription_id: requiresPayment ? null : plan.id,
       pending_subscription_id: requiresPayment ? plan.id : null,
       initial_plan_assigned: assignedByAdmin && requiresPayment,
-    });
+    }, assignedByAdmin);
   }
 
   async updateStudents(userData): Promise<StudentResponseDto> {
-    const { id, ...data } = userData;
+    const { id, password: _password, confirm_password: _confirmation, ...data } = userData;
     if (data.email) await this.checkEmailInUse(data.email, id);
-    if (data.password) data.password = await this.encrypt.encrypt(data.password);
     const student = await this.repository.updateStudent(id, data.personal_id, data).catch(this.rethrowDuplicateEmail);
     if (!student) throw new NotFoundException('Aluno não encontrado.');
     return StudentFactory.create(student);
   }
 
-  async updatePersonal({ id, subscription_id, ...data }: Omit<PersonalDto, 'password'> & { id: string; password?: string }): Promise<UserResponseDto> {
+  async updatePersonal({ id, subscription_id, ...data }: Omit<PersonalDto, 'password'> & { id: string }): Promise<UserResponseDto> {
     await this.checkEmailInUse(data.email, id);
-    if (data.password) data.password = await this.encrypt.encrypt(data.password);
     return this.setPersonalPlan(id, subscription_id, data);
   }
 
@@ -244,19 +247,41 @@ export class UsersService {
     if (!(await this.repository.deleteStudent(id, personalId))) throw new NotFoundException('Aluno não encontrado.');
   }
 
-  async changePassword(userId: string, password: string): Promise<boolean> {
+  async changePassword(userId: string, currentHash: string, password: string): Promise<boolean> {
     const encryptedPassword = await this.encrypt.encrypt(password);
-    const user = await this.repository.updatePassword(userId, encryptedPassword);
-    return Boolean(user);
+    return this.repository.updatePassword(userId, currentHash, encryptedPassword);
   }
 
-  private async createUser(data): Promise<StudentResponseDto> {
+  async issueAccessLink(id: string, type: USER_TYPE, personalId?: string) {
+    if (type === USER_TYPE.STUDENT && !personalId) throw new NotFoundException('Conta ativa não encontrada.');
+    const origin = process.env.FRONTEND_APP_URL || 'http://localhost:3003';
+    if (!URL.canParse(origin)) throw new ServiceUnavailableException('Origem do aplicativo inválida.');
+    const url = new URL('/definir-senha', origin);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === 'localhost')) {
+      throw new ServiceUnavailableException('O link de acesso exige HTTPS.');
+    }
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + 20 * 60_000);
+    const hash = createHash('sha256').update(token).digest('hex');
+    const issued = await this.repository.issueAccessLink(id, type, personalId, hash, expiresAt);
+    if (!issued) throw new NotFoundException('Conta ativa não encontrada.');
+
+    url.hash = `token=${token}`;
+    return { url: url.href, expires_at: expiresAt };
+  }
+
+  async redeemAccessLink(token: string, password: string): Promise<boolean> {
+    const hash = createHash('sha256').update(token).digest('hex');
+    return this.repository.redeemAccessLink(hash, await this.encrypt.encrypt(password));
+  }
+
+  private async createUser(data, passwordChangePending: boolean): Promise<StudentResponseDto> {
     await this.checkEmailInUse(data.email);
     const userCrated = await this.repository.create({
       ...data,
       blocked: data.blocked ?? false,
-      password_change_pending: true,
-      password: await this.encrypt.encrypt(data.password)
+      password_change_pending: passwordChangePending,
+      password: await this.encrypt.encrypt(data.password ?? randomBytes(32).toString('hex')),
     }).catch(this.rethrowDuplicateEmail);
     return StudentFactory.create(userCrated);
   }

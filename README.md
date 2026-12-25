@@ -49,6 +49,11 @@ Cadastre o domínio do frontend no [console do reCAPTCHA](https://www.google.com
 
 O frontend carrega a chave pública em tempo de execução. Login, cadastro e redefinição de senha exigem um novo token do Google a cada envio. A API confere a ação, o domínio e a pontuação mínima de 0,5.
 
+O personal gera links de acesso para seus alunos, e o administrador gera links
+para personals. Use a origem HTTPS da aplicação em `FRONTEND_APP_URL`. Cada
+link expira em 20 minutos e substitui o link anterior da mesma conta. Envie-o
+diretamente ao titular. A definição ou troca da senha encerra sessões anteriores.
+
 ## Checkout e ativação de personals
 
 O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin e libera automaticamente planos com preço zero. Um plano pago fica pendente até o recebimento do webhook da Asaas. Se o personal já tiver um plano ativo, a troca para outro plano pago só muda os limites depois da confirmação. O plano pago escolhido pelo admin para o primeiro acesso aparece na tela de ativação ao entrar. O checkout faz uma cobrança avulsa por Pix ou cartão.

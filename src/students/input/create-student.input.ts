@@ -12,14 +12,6 @@ export class CreateSudentInput {
   email: string;
 
   @IsString()
-  @MinLength(8)
-  password: string;
-
-  @IsString()
-  @MinLength(8)
-  confirm_password: string;
-
-  @IsString()
   phone: string;
 
   @IsString()

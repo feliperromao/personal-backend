@@ -12,6 +12,7 @@ import { UsersService } from '@src/users/users.service';
 import { Reflector } from '@nestjs/core';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { ALLOW_PENDING_PAYMENT } from './allow-pending-payment.decorator';
+import { ALLOW_PENDING_PASSWORD } from './allow-pending-password.decorator';
 import { activeSubscriptionId } from '@src/users/personal-plan-trial';
 
 @Injectable()
@@ -26,22 +27,28 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException();
     }
 
-    let userId: string;
+    let session: { sub: string; ver?: string };
     try {
-      const payload = await this.jwtService.verifyAsync(
+      session = await this.jwtService.verifyAsync(
         token,
         {
           secret: process.env.APP_KEY,
         }
       );
 
-      userId = payload.sub;
     } catch {
       throw new UnauthorizedException();
     }
 
-    const user = await this.usersService.findById(userId);
-    if (!user || user.blocked) throw new UnauthorizedException();
+    const user = await this.usersService.findSessionUser(session.sub);
+    if (!user || user.blocked || session.ver !== user.session_version) throw new UnauthorizedException();
+
+    const allowPendingPassword = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD, [context.getHandler(), context.getClass()]);
+    if (user.password_change_pending && !allowPendingPassword) {
+      throw new HttpException({
+        code: 'PASSWORD_CHANGE_REQUIRED', message: 'Defina uma nova senha para acessar o aplicativo.',
+      }, HttpStatus.FORBIDDEN);
+    }
 
     const allowPending = this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PAYMENT, [context.getHandler(), context.getClass()]);
     if (!allowPending && user.type === USER_TYPE.PERSONAL &&

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
 import { User } from '../../models/user/mongoose/user.model';
@@ -197,11 +198,35 @@ export class UserRepository {
     };
   }
 
-  async updatePassword(id: string, encryptedPassword: string): Promise<User | null> {
-    return this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), {
-      password: encryptedPassword,
-      password_change_pending: false,
-    }, { new: true }).exec();
+  async issueAccessLink(id: string, type: USER_TYPE, personalId: string | undefined, hash: string, expiresAt: Date): Promise<boolean> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
+    const result = await this.model.updateOne({
+      _id: new mongoose.Types.ObjectId(id), type, blocked: false,
+      ...(type === USER_TYPE.STUDENT && { personal_id: personalId }),
+    }, { $set: { access_link_hash: hash, access_link_expires_at: expiresAt } }).exec();
+    return result.matchedCount === 1;
+  }
+
+  async redeemAccessLink(hash: string, encryptedPassword: string): Promise<boolean> {
+    const result = await this.model.updateOne({
+      access_link_hash: hash, access_link_expires_at: { $gt: new Date() }, blocked: false,
+    }, this.newPassword(encryptedPassword)).exec();
+    return result.matchedCount === 1;
+  }
+
+  async updatePassword(id: string, currentHash: string, encryptedPassword: string): Promise<boolean> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return false;
+    const result = await this.model.updateOne({
+      _id: new mongoose.Types.ObjectId(id), password: currentHash, blocked: false,
+    }, this.newPassword(encryptedPassword)).exec();
+    return result.matchedCount === 1;
+  }
+
+  private newPassword(password: string) {
+    return {
+      $set: { password, password_change_pending: false, session_version: randomUUID() },
+      $unset: { access_link_hash: 1, access_link_expires_at: 1 },
+    };
   }
 
   async deleteStudent(id: string, personalId: string): Promise<boolean> {

@@ -41,7 +41,7 @@ describe('Exercise video upload', () => {
         { provide: ExerciseRepository, useValue: repository },
         { provide: JwtService, useValue: { verifyAsync: async (token: string) => ({ sub: token }) } },
         { provide: UsersService, useValue: {
-          findById: async (id: string) => ({ id, type: id }),
+          findSessionUser: async (id: string) => ({ id, type: id }),
           getSubscriptionLimits: async () => ({ unlimited_exercises: true }),
         } },
       ],

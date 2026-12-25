@@ -121,6 +121,12 @@ export class StudentsController {
     return await this.usersService.updateStudents(userData)
   }
 
+  @Post(':id/access-link')
+  @Header('Cache-Control', 'no-store')
+  async issueAccessLink(@Headers('user_id') personalId: string, @Param('id') id: string) {
+    return this.usersService.issueAccessLink(id, USER_TYPE.STUDENT, personalId);
+  }
+
   @Delete("/:id")
   @HttpCode(204)
   async deleteStudent(@Headers('user_id') personalId: string, @Param('id') id: string) {

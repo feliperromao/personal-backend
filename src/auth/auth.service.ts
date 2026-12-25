@@ -28,7 +28,7 @@ export class AuthService {
     if (!compared){
       throw new UnauthorizedException("invalid credentials");
     }
-    return this.createSession(StudentFactory.create(user));
+    return this.createSession(StudentFactory.create(user), user.session_version);
   }
 
   async registerPersonal(data: RegisterPersonalDto) {
@@ -41,8 +41,8 @@ export class AuthService {
     return this.createSession(user);
   }
 
-  private createSession(user: UserResponseDto) {
-    const payload = { email: user.email, sub: user.id };
+  private createSession(user: UserResponseDto, version?: string) {
+    const payload = { email: user.email, sub: user.id, ver: version };
     return {
       access_token: this.jwtService.sign(payload),
       user,
@@ -64,6 +64,9 @@ export class AuthService {
     if (password !== confirmation) {
       throw new BadRequestException('As senhas não coincidem.');
     }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
+    }
 
     const user = await this.userRepository.findPasswordForChange(userId);
     const currentPasswordMatches = user?.password
@@ -76,12 +79,21 @@ export class AuthService {
       throw new BadRequestException('Escolha uma senha diferente da atual.');
     }
 
-    const changed = await this.usersService.changePassword(userId, password);
+    const changed = await this.usersService.changePassword(userId, user.password, password);
     if (!changed) {
       throw new BadRequestException('Não foi possível redefinir a senha.');
     }
 
     return { message: 'Senha redefinida com sucesso.' };
+  }
+
+  async redeemAccessLink(token: string, password: string, confirmation: string) {
+    if (Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
+    if (password !== confirmation) throw new BadRequestException('As senhas não coincidem.');
+    if (!await this.usersService.redeemAccessLink(token, password)) {
+      throw new BadRequestException('Este link expirou ou já foi utilizado. Solicite um novo link.');
+    }
+    return { message: 'Senha definida com sucesso.' };
   }
 
   async getProfile(userId: string) {

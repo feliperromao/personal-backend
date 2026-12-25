@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request = require('supertest');
+import { RecaptchaService } from '@src/auth/recaptcha.service';
 import { AuthService } from '@src/auth/auth.service';
 import { Subscription } from '@src/@infra/models/subscription/mongoose/subscription.model';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
@@ -45,6 +46,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     abortOnError: false,
   });
   await app.init();
+  t.mock.method(app.get(RecaptchaService), 'verify', async () => undefined);
 
   const users = app.get<Model<User>>(getModelToken(User.name));
   const plans = app.get<Model<Subscription>>(getModelToken(Subscription.name));
@@ -89,8 +91,6 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   const profile = {
     name: 'Ana Aluna',
     email: 'ana@example.test',
-    password: 'test-password',
-    confirm_password: 'test-password',
     phone: '85999999999',
     birthdate: '2000-01-15',
     weight: 62,
@@ -126,11 +126,11 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   assert.equal(stored?.type, USER_TYPE.STUDENT);
   assert.equal(stored?.anamnesis?.goals, answers.goals);
   assert.equal(Object.hasOwn(stored, 'password'), false);
-  const student = token(id);
+  let student: string;
   const studentUrl = `/students/${id}`;
   const sheetUrl = `${studentUrl}/anamnesis`;
 
-  await t.test('omite senhas nas respostas de alunos e mantém a senha editada utilizável', async () => {
+  await t.test('omite senhas nas respostas e restringe a definição de senha a links de uso único', async () => {
     for (const url of ['/students', '/students?search=ana']) {
       const { body } = await api.get(url).auth(trainer, auth).expect(200);
       assert.equal(body.total_documents, 1);
@@ -146,17 +146,44 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     assert.equal(Object.hasOwn(students[0], 'password'), false);
 
     const password = randomBytes(16).toString('hex');
+    await api.put(studentUrl).auth(trainer, auth).send({ password }).expect(400);
     const { body: updated } = await api.put(studentUrl).auth(trainer, auth)
-      .send({ password, confirm_password: password })
+      .send({ name: profile.name })
       .expect(200);
     assert.equal(updated.id, id);
     assert.equal(updated.name, profile.name);
     assert.equal(Object.hasOwn(updated, 'password'), false);
     assert.equal(Object.hasOwn(updated, 'confirm_password'), false);
 
+    const issue = () => api.post(`${studentUrl}/access-link`).auth(trainer, auth).expect(201);
+    const redeem = (url: string) => api.post('/auth/redeem-access-link').send({
+      token: new URLSearchParams(new URL(url).hash.slice(1)).get('token'),
+      password, confirm_password: password, recaptcha_token: 'synthetic-test-token',
+    });
+    await api.get('/auth/profile').auth(token(id), auth).expect(403);
+    await api.post(`${studentUrl}/access-link`).auth(otherTrainer, auth).expect(404);
+
+    const { body: previous } = await issue();
+    await users.updateOne({ _id: new Types.ObjectId(id) }, { access_link_expires_at: new Date(0) });
+    await redeem(previous.url).expect(400);
+    const { body: superseded } = await issue();
+    const { body: invitation } = await issue();
+    await redeem(superseded.url).expect(400);
+    await redeem(invitation.url).expect(200);
+    await redeem(invitation.url).expect(400);
+    await api.get('/auth/profile').auth(token(id), auth).expect(401);
     const session = await app.get(AuthService).login(profile.email, password);
     assert.equal(session.user.id, id);
+    assert.equal(session.user.password_change_pending, false);
     assert.equal(Object.hasOwn(session.user, 'password'), false);
+
+    const replacement = randomBytes(16).toString('hex');
+    await api.post('/auth/change-password').auth(session.access_token, auth).send({
+      current_password: password, password: replacement, confirm_password: replacement,
+      recaptcha_token: 'synthetic-test-token',
+    }).expect(200);
+    await api.get('/auth/profile').auth(session.access_token, auth).expect(401);
+    student = (await app.get(AuthService).login(profile.email, replacement)).access_token;
   });
 
   const personalSheet = await api
@@ -262,7 +289,13 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     const { body: { data: createdStudent } } = await api.post('/students').auth(trainer, auth).send({
       ...measurementProfile, initial_measurement: initial,
     }).expect(201);
-    const studentToken = token(createdStudent.id);
+    const password = randomBytes(16).toString('hex');
+    const { body: link } = await api.post(`/students/${createdStudent.id}/access-link`).auth(trainer, auth).expect(201);
+    await api.post('/auth/redeem-access-link').send({
+      token: new URLSearchParams(new URL(link.url).hash.slice(1)).get('token'),
+      password, confirm_password: password, recaptcha_token: 'synthetic-test-token',
+    }).expect(200);
+    const studentToken = (await app.get(AuthService).login(measurementProfile.email, password)).access_token;
     const profileUrl = `/students/${createdStudent.id}`;
     const historyUrl = `${profileUrl}/measurements`;
     assert.equal(createdStudent.show_measurements, false);

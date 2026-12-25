@@ -58,6 +58,15 @@ export class User extends Document {
   @Prop({ default: false })
   password_change_pending?: boolean;
 
+  @Prop()
+  session_version?: string;
+
+  @Prop({ select: false })
+  access_link_hash?: string;
+
+  @Prop({ select: false })
+  access_link_expires_at?: Date;
+
   @Prop({ required: false })
   personal_id?: string;
 
@@ -114,4 +123,5 @@ export class User extends Document {
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.index({ access_link_hash: 1 }, { unique: true, sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.providerId': 1 }, { sparse: true });
