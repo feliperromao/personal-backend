@@ -1,10 +1,9 @@
-import { PersonalPlanTrial } from './personal-plan-trial';
+import { PersonalPlanTrial } from '../personal-plan-trial';
 
-export class User {
+export class UserResponseDto {
   id: string;
   name: string;
   email: string;
-  password: string;
   password_change_pending?: boolean;
   blocked: boolean;
   type: string;
@@ -18,14 +17,10 @@ export class User {
   show_measurements?: boolean;
 }
 
-export class Student extends User {
+export class StudentResponseDto extends UserResponseDto {
   personal_id: string;
   birthdate: string;
   weight: number;
   height: number;
   monthly_value_brl: number;
-}
-
-export class Personal extends User {
-  subscription_id: string;
 }

@@ -36,6 +36,18 @@ export class UserRepository {
     return this.model.findOne({ email }).exec();
   }
 
+  findByEmailWithPassword(email: string): Promise<User | null> {
+    return this.model.findOne({ email }).select('+password').exec();
+  }
+
+  async findPasswordForChange(id: string): Promise<Pick<User, 'password' | 'password_change_pending'> | null> {
+    if (!mongoose.Types.ObjectId.isValid(id)) return null;
+    return this.model.findById(new mongoose.Types.ObjectId(id))
+      .select('password password_change_pending')
+      .lean()
+      .exec();
+  }
+
   async findAll(): Promise<User[]> {
     return await this.model.find().exec();
   }
@@ -74,20 +86,14 @@ export class UserRepository {
 
   async getByPersonal(personal_id: string, search: string, page: number, limit: number) {
     const skip = (page - 1) * limit;
-    const fieldsSelection = {password: false };
-    let query
-    let queryCountDocuments
-    if (search === '') {
-      query = this.model.find({ personal_id: personal_id }, fieldsSelection)
-      queryCountDocuments = this.model.find({ personal_id: personal_id })
-    } else {
-      query = this.model.find({ personal_id: personal_id, name: {$regex: search, $options: 'i'} })
-      queryCountDocuments = this.model.find({ personal_id: personal_id, name: {$regex: search, $options: 'i'} })
-    }
+    const filter = {
+      personal_id,
+      ...(search !== '' && { name: { $regex: search, $options: 'i' } }),
+    };
 
-    const total = await queryCountDocuments.countDocuments().exec();
-    const data = await query.skip(skip).limit(limit).exec();
-    return { total, data }
+    const total = await this.model.countDocuments(filter).exec();
+    const data = await this.model.find(filter).skip(skip).limit(limit).exec();
+    return { total, data };
   }
 
   async findById(id: string): Promise<User> {

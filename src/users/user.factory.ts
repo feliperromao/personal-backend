@@ -1,14 +1,13 @@
-import { Student } from "@src/users/user.entity";
+import { StudentResponseDto } from './dtos/user-response.dto';
 import { User as UserMongoModel } from "@src/@infra/models/user/mongoose/user.model";
 import { USER_TYPE } from './enum/user.type';
 
 export class StudentFactory {
-  static create(model: UserMongoModel): Student {
+  static create(model: UserMongoModel): StudentResponseDto {
     return {
       id: model._id.toString(),
       name: model.name,
       email: model.email,
-      password: model.password,
       password_change_pending: model.password_change_pending === true,
       blocked: model.blocked,
       type: model.type,

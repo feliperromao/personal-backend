@@ -144,7 +144,7 @@ describe('TrainingsService', () => {
     const original = await service.create(getTrainingData());
     jest.mocked(usersService.findById).mockResolvedValueOnce({
       id: 'destination', type: USER_TYPE.STUDENT, personal_id: original.personal_id,
-      name: 'Aluno', email: 'student@example.com', password: '', blocked: false, phone: '',
+      name: 'Aluno', email: 'student@example.com', blocked: false, phone: '',
     });
 
     const options = { student_id: 'destination', ...(published ? { show_to_student: true } : {}) };
@@ -160,7 +160,7 @@ describe('TrainingsService', () => {
 
     jest.mocked(usersService.findById).mockResolvedValueOnce({
       id: 'destination', type: USER_TYPE.STUDENT, personal_id: 'OTHER',
-      name: 'Aluno', email: 'student@example.com', password: '', blocked: false, phone: '',
+      name: 'Aluno', email: 'student@example.com', blocked: false, phone: '',
     });
     await expect(service.copy(original.id, original.personal_id, { student_id: 'destination' }))
       .rejects.toThrow('Selecione um aluno da sua lista.');

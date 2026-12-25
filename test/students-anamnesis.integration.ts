@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request = require('supertest');
+import { AuthService } from '@src/auth/auth.service';
 import { Subscription } from '@src/@infra/models/subscription/mongoose/subscription.model';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
 import { USER_TYPE } from '@src/users/enum/user.type';
@@ -114,6 +115,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     .expect(201);
   assert.equal(created.body.data.show_anamnesis, false);
   assert.equal(created.body.data.anamnesis, undefined);
+  assert.equal(Object.hasOwn(created.body.data, 'password'), false);
 
   const id = created.body.data.id;
   assert.ok(Types.ObjectId.isValid(id));
@@ -123,9 +125,40 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   assert.equal(stored?.personal_id, personalId.toString());
   assert.equal(stored?.type, USER_TYPE.STUDENT);
   assert.equal(stored?.anamnesis?.goals, answers.goals);
+  assert.equal(Object.hasOwn(stored, 'password'), false);
   const student = token(id);
   const studentUrl = `/students/${id}`;
   const sheetUrl = `${studentUrl}/anamnesis`;
+
+  await t.test('omite senhas nas respostas de alunos e mantém a senha editada utilizável', async () => {
+    for (const url of ['/students', '/students?search=ana']) {
+      const { body } = await api.get(url).auth(trainer, auth).expect(200);
+      assert.equal(body.total_documents, 1);
+      assert.equal(body.data.length, 1);
+      assert.equal(body.data[0].id, id);
+      assert.equal(body.data[0].name, profile.name);
+      assert.equal(Object.hasOwn(body.data[0], 'password'), false);
+    }
+
+    const { body: students } = await api.get('/students/list-all').auth(trainer, auth).expect(200);
+    assert.equal(students.length, 1);
+    assert.equal(students[0].id, id);
+    assert.equal(Object.hasOwn(students[0], 'password'), false);
+
+    const password = randomBytes(16).toString('hex');
+    const { body: updated } = await api.put(studentUrl).auth(trainer, auth)
+      .send({ password, confirm_password: password })
+      .expect(200);
+    assert.equal(updated.id, id);
+    assert.equal(updated.name, profile.name);
+    assert.equal(Object.hasOwn(updated, 'password'), false);
+    assert.equal(Object.hasOwn(updated, 'confirm_password'), false);
+
+    const session = await app.get(AuthService).login(profile.email, password);
+    assert.equal(session.user.id, id);
+    assert.equal(Object.hasOwn(session.user, 'password'), false);
+  });
+
   const personalSheet = await api
     .get(sheetUrl)
     .auth(trainer, auth);

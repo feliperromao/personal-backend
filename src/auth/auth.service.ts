@@ -3,7 +3,9 @@ import { UsersService } from '../users/users.service';
 import { JwtService } from '@nestjs/jwt';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
 import EncryptPassword from '@src/@infra/encrypt/encrypt.interface';
-import { User } from '@src/users/user.entity';
+import { UserResponseDto } from '@src/users/dtos/user-response.dto';
+import { StudentFactory } from '@src/users/user.factory';
+import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { RegisterPersonalDto } from './dtos/register-personal.dto';
 
 @Injectable()
@@ -12,23 +14,21 @@ export class AuthService {
   constructor(
     private usersService: UsersService,
     private jwtService: JwtService,
+    private userRepository: UserRepository,
   ) {
     this.encrypt = new Bcrypt();
   }
 
   async login(email: string, password: string) {
-    const user = await this.usersService.findByEmail(email);
-    if (!user) {
-      throw new UnauthorizedException("invalid credentials");
-    }
-    if (user.blocked) {
+    const user = await this.userRepository.findByEmailWithPassword(email);
+    if (!user?.password || user.blocked) {
       throw new UnauthorizedException("invalid credentials");
     }
     const compared = await this.encrypt.compare(password, user.password);
     if (!compared){
       throw new UnauthorizedException("invalid credentials");
     }
-    return this.createSession(user);
+    return this.createSession(StudentFactory.create(user));
   }
 
   async registerPersonal(data: RegisterPersonalDto) {
@@ -41,11 +41,11 @@ export class AuthService {
     return this.createSession(user);
   }
 
-  private createSession(user: User) {
+  private createSession(user: UserResponseDto) {
     const payload = { email: user.email, sub: user.id };
     return {
       access_token: this.jwtService.sign(payload),
-      user: this.withoutPassword(user),
+      user,
     };
   }
 
@@ -65,8 +65,8 @@ export class AuthService {
       throw new BadRequestException('As senhas não coincidem.');
     }
 
-    const user = await this.usersService.findById(userId);
-    const currentPasswordMatches = user
+    const user = await this.userRepository.findPasswordForChange(userId);
+    const currentPasswordMatches = user?.password
       ? await this.encrypt.compare(currentPassword, user.password)
       : false;
     if (!currentPasswordMatches) {
@@ -84,14 +84,7 @@ export class AuthService {
     return { message: 'Senha redefinida com sucesso.' };
   }
 
-  private withoutPassword(user) {
-    const plainUser = typeof user?.toObject === 'function' ? user.toObject() : { ...user };
-    delete plainUser.password;
-    return plainUser;
-  }
-
   async getProfile(userId: string) {
-    const user = await this.usersService.findById(userId);
-    return this.withoutPassword(user);
+    return (await this.usersService.findById(userId)) ?? {};
   }
 }

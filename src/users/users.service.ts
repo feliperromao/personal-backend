@@ -6,7 +6,7 @@ import EncryptPassword from '@src/@infra/encrypt/encrypt.interface';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
 import { PersonalDto } from './dtos/personal.dto';
 import { USER_TYPE } from '@src/users/enum/user.type';
-import { User } from './user.entity';
+import { StudentResponseDto, UserResponseDto } from './dtos/user-response.dto';
 import { StudentFactory } from './user.factory';
 import { SubscriptionRepository } from '@src/@infra/repository/subscriptions/subscription.repository';
 import { Subscription } from '@src/subscriptions/subscription.entity';
@@ -42,25 +42,24 @@ export class UsersService {
     return result.map(student => StudentFactory.create(student))
   }
 
-  async getByPersonal(personal_id: string, search: string = '', page: number = 1, limit: number =10): Promise<{total: number, data: User[]}> {
-    const result = await this.repository.getByPersonal(personal_id, search, page, limit);
-    result.data = result.data.map(student => StudentFactory.create(student))
-    return result; 
+  async getByPersonal(personal_id: string, search = '', page = 1, limit = 10): Promise<{ total: number; data: StudentResponseDto[] }> {
+    const { total, data } = await this.repository.getByPersonal(personal_id, search, page, limit);
+    return { total, data: data.map(student => StudentFactory.create(student)) };
   }
 
-  async findById(id: string): Promise<User | null> {
+  async findById(id: string): Promise<UserResponseDto | null> {
     const model = await this.repository.findById(id);
     if (!model) return null;
     return StudentFactory.create(model);
   }
 
-  async findByEmail(email: string): Promise<User | undefined> {
+  async findByEmail(email: string): Promise<UserResponseDto | null> {
     const model = await this.repository.findByEmail(email);
     if (!model) return null;
     return StudentFactory.create(model)
   }
 
-  async createStudent(data: StudentDto): Promise<User> {
+  async createStudent(data: StudentDto): Promise<StudentResponseDto> {
     if (data.password !== data.confirm_password) {
       throw new BadRequestException("Senhas invalidas");
     }
@@ -125,7 +124,7 @@ export class UsersService {
     return history.reverse().sort((a, b) => b.measured_on.localeCompare(a.measured_on));
   }
 
-  async createPersonal(data: PersonalDto, assignedByAdmin = true): Promise<User> {
+  async createPersonal(data: PersonalDto, assignedByAdmin = true): Promise<UserResponseDto> {
     const plan = await this.getSelectedPlan(data.subscription_id);
     const requiresPayment = plan.price_brl > 0;
     return await this.createUser({
@@ -137,7 +136,7 @@ export class UsersService {
     });
   }
 
-  async updateStudents(userData): Promise<User> {
+  async updateStudents(userData): Promise<StudentResponseDto> {
     const { id, ...data } = userData;
     if (data.email) await this.checkEmailInUse(data.email, id);
     if (data.password) data.password = await this.encrypt.encrypt(data.password);
@@ -146,17 +145,17 @@ export class UsersService {
     return StudentFactory.create(student);
   }
 
-  async updatePersonal({ id, subscription_id, ...data }: Omit<PersonalDto, 'password'> & { id: string; password?: string }): Promise<User> {
+  async updatePersonal({ id, subscription_id, ...data }: Omit<PersonalDto, 'password'> & { id: string; password?: string }): Promise<UserResponseDto> {
     await this.checkEmailInUse(data.email, id);
     if (data.password) data.password = await this.encrypt.encrypt(data.password);
     return this.setPersonalPlan(id, subscription_id, data);
   }
 
-  async selectPersonalPlan(id: string, subscriptionId: string): Promise<User> {
+  async selectPersonalPlan(id: string, subscriptionId: string): Promise<UserResponseDto> {
     return this.setPersonalPlan(id, subscriptionId);
   }
 
-  async grantPersonalPlanTrial(id: string, subscriptionId: string, durationDays: number): Promise<User> {
+  async grantPersonalPlanTrial(id: string, subscriptionId: string, durationDays: number): Promise<UserResponseDto> {
     const personal = await this.repository.findById(id);
     if (personal?.type !== USER_TYPE.PERSONAL) throw new NotFoundException('Personal não encontrado.');
     if (personal.subscription_id === subscriptionId) {
@@ -181,7 +180,7 @@ export class UsersService {
     return StudentFactory.create(saved);
   }
 
-  private async setPersonalPlan(id: string, subscriptionId: string, adminUpdate?: Partial<PersonalDto>): Promise<User> {
+  private async setPersonalPlan(id: string, subscriptionId: string, adminUpdate?: Partial<PersonalDto>): Promise<UserResponseDto> {
     const personal = await this.repository.findById(id);
     if (personal?.type !== USER_TYPE.PERSONAL) throw new NotFoundException('Personal não encontrado.');
 
@@ -251,7 +250,7 @@ export class UsersService {
     return Boolean(user);
   }
 
-  private async createUser(data): Promise<User> {
+  private async createUser(data): Promise<StudentResponseDto> {
     await this.checkEmailInUse(data.email);
     const userCrated = await this.repository.create({
       ...data,
