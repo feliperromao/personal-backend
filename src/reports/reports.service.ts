@@ -4,6 +4,8 @@ import TrainingProgressRepository from '@src/@infra/repository/training-progress
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { UsersService } from '@src/users/users.service';
 
+const maxReportExecutions = 500;
+
 export interface EvolutionExercise {
   id: string;
   name: string;
@@ -38,7 +40,9 @@ export class ReportsService {
     requestedTrainingId?: string,
   ) {
     const subject = await this.resolveSubject(requesterId, requesterType, requestedStudentId);
-    const executions = await this.repository.findFinishedByExecutor(subject.id, subject.type as USER_TYPE);
+    const recentExecutions = await this.repository.findFinishedByExecutor(subject.id, subject.type as USER_TYPE, maxReportExecutions + 1);
+    const historyTruncated = recentExecutions.length > maxReportExecutions;
+    const executions = recentExecutions.slice(-maxReportExecutions);
     const trainingMap = new Map(executions.map((execution) => [execution.training_id, execution.name]));
     const trainings = Array.from(trainingMap, ([id, name]) => ({ id, name }))
       .sort((left, right) => left.name.localeCompare(right.name, 'pt-BR'));
@@ -80,6 +84,7 @@ export class ReportsService {
       subject: { id: subject.id, name: subject.name, type: subject.type },
       trainings,
       exercises,
+      history_truncated: historyTruncated,
       history: (exerciseFilter
         ? history.filter((execution) => execution.exercises.some((exercise) => exercise.id === exerciseFilter))
         : history

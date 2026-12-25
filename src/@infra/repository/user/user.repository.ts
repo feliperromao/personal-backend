@@ -7,6 +7,7 @@ import { StudentDto } from '../../../users/dtos/student.dto';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { StudentAnamnesis } from '@src/students/student-anamnesis';
 import { StudentMeasurement } from '@src/students/student-measurement';
+import { listQueryTimeoutMs, literalSearch } from '@src/@shared/pagination/search-limits';
 
 type StudentAnamnesisAccess = { personal_id: string } | { show_anamnesis: true; blocked: false };
 type StudentMeasurementsAccess = { personal_id: string } | { show_measurements: true; blocked: false };
@@ -58,7 +59,7 @@ export class UserRepository {
 
   async listAllByPersonal(personal_id) {
     const fieldsSelection = {id: true, name: true, email: true, blocked: true };
-    return this.model.find({ personal_id: personal_id }, fieldsSelection).exec();
+    return this.model.find({ personal_id }, fieldsSelection).maxTimeMS(listQueryTimeoutMs).exec();
   }
 
   findStudentsForFinance(personalId: string, studentId?: string) {
@@ -88,11 +89,11 @@ export class UserRepository {
     const skip = (page - 1) * limit;
     const filter = {
       personal_id,
-      ...(search !== '' && { name: { $regex: search, $options: 'i' } }),
+      ...(search && { name: literalSearch(search) }),
     };
 
-    const total = await this.model.countDocuments(filter).exec();
-    const data = await this.model.find(filter).skip(skip).limit(limit).exec();
+    const total = await this.model.countDocuments(filter).maxTimeMS(listQueryTimeoutMs).exec();
+    const data = await this.model.find(filter).skip(skip).limit(limit).maxTimeMS(listQueryTimeoutMs).exec();
     return { total, data };
   }
 

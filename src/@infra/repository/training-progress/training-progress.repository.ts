@@ -104,11 +104,15 @@ export default class TrainingProgressRepository {
     }).exec();
   }
 
-  async findFinishedByExecutor(executor_id: string, executor_type: USER_TYPE): Promise<TrainingProgress[]> {
-    return await this.model.find({
+  async findFinishedByExecutor(executor_id: string, executor_type: USER_TYPE, limit = 501): Promise<TrainingProgress[]> {
+    const recent = await this.model.find({
       finished_at: { $ne: null },
       ...this.executorScope(executor_id, executor_type),
-    }).sort({ finished_at: 1, started_at: 1, _id: 1 }).exec();
+    }).select('name training_id started_at finished_at finish_status finish_feedback exercises completed_series')
+      .slice('exercises', 64)
+      .slice('completed_series', 6400)
+      .sort({ finished_at: -1, started_at: -1, _id: -1 }).limit(limit).maxTimeMS(5_000).exec();
+    return recent.reverse();
   }
 
   async deleteFinishedByExecutor(id: string, executor_id: string, executor_type: USER_TYPE): Promise<boolean> {
@@ -131,7 +135,7 @@ export default class TrainingProgressRepository {
       finished_at: { $gte: start, $lt: end },
       'completed_series.0': { $exists: true },
       ...this.executorScope(executor_id, executor_type),
-    }).select({ finished_at: 1 }).sort({ finished_at: 1 }).exec();
+    }).select({ finished_at: 1 }).sort({ finished_at: 1 }).maxTimeMS(3_000).exec();
 
     return executions.map((execution) => execution.finished_at);
   }

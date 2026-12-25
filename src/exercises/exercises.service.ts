@@ -7,6 +7,7 @@ import ExerciseFactory from '@src/exercises/exercise.factory';
 import { UsersService } from '@src/users/users.service';
 import { DefaultExerciseInput, UpdateDefaultExerciseInput } from './inputs/default-exercise.input';
 import { ExerciseVideoStorage } from './exercise-video-storage.service';
+import { ExerciseCategory } from './enum/exercise.type';
 
 @Injectable()
 export class ExercisesService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -49,10 +50,9 @@ export class ExercisesService implements OnApplicationBootstrap, OnModuleDestroy
     return ExerciseFactory.create(exercise)
   }
 
-  async getAllByPersonal(personal_id: string, search: string = '', exercise_type: string = '', page: number = 1, limit: number = 10): Promise<{total: number, data: Exercise[]}> {
-    const result = await this.repository.getAllByPersonal(personal_id, search, exercise_type, page, limit);
-    result.data = result.data.map(exercise => ExerciseFactory.create(exercise))
-    return result
+  async getAllByPersonal(personal_id: string, search = '', exercise_type: ExerciseCategory | '' = '', page = 1, limit = 10): Promise<{ total: number; data: Exercise[] }> {
+    const { total, data } = await this.repository.getAllByPersonal(personal_id, search, exercise_type, page, limit);
+    return { total, data: data.map(exercise => ExerciseFactory.create(exercise)) };
   }
 
   async getDefaultExercises() {

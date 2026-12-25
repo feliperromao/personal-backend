@@ -134,6 +134,23 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   const studentUrl = `/students/${id}`;
   const sheetUrl = `${studentUrl}/anamnesis`;
 
+  await t.test('limita consultas e valida exercícios e combinações individualmente', async () => {
+    for (const path of ['/students', '/exercises', '/trainings']) {
+      await api.get(path).query({ limit: 101 }).auth(trainer, auth).expect(400);
+      await api.get(path).query({ page: '1.5' }).auth(trainer, auth).expect(400);
+      await api.get(path).query({ search: 'x'.repeat(121) }).auth(trainer, auth).expect(400);
+    }
+    const { body: literal } = await api.get('/students').query({ search: '.*' }).auth(trainer, auth).expect(200);
+    assert.equal(literal.total_documents, 0);
+    const post = () => api.post('/trainings').auth(trainer, auth);
+    const exercise = { id: 'exercise-1', name: 'Agachamento', type: 'Pernas', personal_id: '', series: 3, rest: 60 };
+    const training = { name: 'Treino válido', student_id: id, show_to_student: false, exercises: [exercise] };
+    await post().send({ ...training, exercises: [{ ...exercise, rest: -1 }] }).expect(400);
+    await post().send({ ...training, exercises: [{ ...exercise, extra: 'field' }] }).expect(400);
+    await post().send({ ...training, exercise_groups: [{ id: 'group', exercise_ids: ['exercise-1'], series: 3, rest: 60 }] }).expect(400);
+    await post().send(training).expect(201);
+  });
+
   await t.test('omite senhas nas respostas e restringe a definição de senha a links de uso único', async () => {
     for (const url of ['/students', '/students?search=ana']) {
       const { body } = await api.get(url).auth(trainer, auth).expect(200);

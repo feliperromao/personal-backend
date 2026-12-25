@@ -1,6 +1,8 @@
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import mongoose, { QueryFilter, Model } from 'mongoose';
+import { listQueryTimeoutMs, literalSearch } from '@src/@shared/pagination/search-limits';
+import { ExerciseCategory } from '@src/exercises/enum/exercise.type';
 import { DEFAULT_EXERCISE_OWNER, Exercise } from "@src/@infra/models/exercise/mongoose/exercise.model";
 import { ExerciseDto } from "@src/exercises/dtos/exercise.dto";
 import { DefaultExerciseInput } from '@src/exercises/inputs/default-exercise.input';
@@ -96,26 +98,16 @@ export class ExerciseRepository {
     ).exec();
   }
 
-  async getAllByPersonal(personal_id: string, search: string, exercise_type: string = '', page: number, limit: number) {
+  async getAllByPersonal(personal_id: string, search: string, exercise_type: ExerciseCategory | '', page: number, limit: number) {
     const skip = (page - 1) * limit;
-    let data;
-    let total: number;
-
-    let query = {
+    const query = {
       ...visibleExercise,
-      personal_id: personal_id
-    }
-
-    if (search) {
-      query['name'] = { $regex: search, $options: 'i' }
-    }
-
-    if (exercise_type) {
-      query['type'] = exercise_type
-    }
-
-    data = await this.model.find(query).skip(skip).limit(limit).exec();
-    total = await this.model.find(query).countDocuments();
+      personal_id,
+      ...(search && { name: literalSearch(search) }),
+      ...(exercise_type && { type: exercise_type }),
+    };
+    const data = await this.model.find(query).skip(skip).limit(limit).maxTimeMS(listQueryTimeoutMs).exec();
+    const total = await this.model.countDocuments(query).maxTimeMS(listQueryTimeoutMs).exec();
 
     return { total, data }
   }

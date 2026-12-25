@@ -3,31 +3,17 @@ import mongoose, { Model } from "mongoose";
 import {Training} from "@src/@infra/models/training/mongoose/training.model";
 import CreateTrainingInput from "@src/trainings/dtos/create-training.dto";
 import UpdateTrainingInput from "@src/trainings/dtos/update-training.dto";
+import { listQueryTimeoutMs, literalSearch } from '@src/@shared/pagination/search-limits';
 
 export default class TrainingsRepository {
   constructor(@InjectModel(Training.name) private model: Model<Training>) { }
 
   async searchTraining(personal_id: string, search: string, student_id: string, page: number, limit: number) {
     const skip = (page - 1) * limit;
-    let data;
-    let total: number;
-
-    let query = {
-      personal_id: personal_id
-    }
-
-    if (search) {
-      query['name'] = { $regex: search, $options: 'i' }
-    }
-
-    if (student_id ) {
-      query['student_id'] = student_id
-    }
-    
-    data = await this.model.find(query).skip(skip).limit(limit).exec();
-    total = await this.model.find(query).countDocuments();
-
-    return { total, data }
+    const query = { personal_id, ...(search && { name: literalSearch(search) }), ...(student_id && { student_id }) };
+    const data = await this.model.find(query).skip(skip).limit(limit).maxTimeMS(listQueryTimeoutMs).exec();
+    const total = await this.model.countDocuments(query).maxTimeMS(listQueryTimeoutMs).exec();
+    return { total, data };
   }
 
   async getAllByPersonal(personal_id: string): Promise<Training[]> {

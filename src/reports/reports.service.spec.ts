@@ -22,7 +22,7 @@ describe('ReportsService', () => {
     const report = await service.getEvolution('student-1', USER_TYPE.STUDENT, undefined, 'exercise-1');
 
     expect(report.subject).toEqual({ id: 'student-1', name: 'Ana', type: USER_TYPE.STUDENT });
-    expect(repository.findFinishedByExecutor).toHaveBeenCalledWith('student-1', USER_TYPE.STUDENT);
+    expect(repository.findFinishedByExecutor).toHaveBeenCalledWith('student-1', USER_TYPE.STUDENT, 501);
     expect(report.exercises).toEqual([{ id: 'exercise-1', name: 'Supino', executions: 2, personal_best: 25 }]);
     expect(report.points.map((point) => point.max_load)).toEqual([22.5, 25]);
     expect(report.summary).toMatchObject({
@@ -45,7 +45,7 @@ describe('ReportsService', () => {
     const report = await service.getEvolution('personal-1', USER_TYPE.PERSONAL);
 
     expect(report.subject).toEqual({ id: 'personal-1', name: 'Carlos', type: USER_TYPE.PERSONAL });
-    expect(repository.findFinishedByExecutor).toHaveBeenCalledWith('personal-1', USER_TYPE.PERSONAL);
+    expect(repository.findFinishedByExecutor).toHaveBeenCalledWith('personal-1', USER_TYPE.PERSONAL, 501);
     expect(report.summary.current_load).toBe(32.5);
   });
 

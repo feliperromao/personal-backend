@@ -12,7 +12,7 @@ import { CreateTrainingDto } from './dtos/create-trainig.dto';
 @Controller('trainings')
 @Roles(USER_TYPE.PERSONAL)
 @UseGuards(AuthGuard, RolesGuard)
-@UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+@UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class TrainingsController {
   constructor(protected readonly service: TrainingsService) { }
 

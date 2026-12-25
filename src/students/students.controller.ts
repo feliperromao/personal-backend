@@ -16,7 +16,7 @@ import { StudentMeasurementInput } from './input/student-measurement.input';
 @Controller('students')
 @Roles(USER_TYPE.PERSONAL)
 @UseGuards(AuthGuard, RolesGuard)
-@UsePipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true }))
+@UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class StudentsController {
   constructor(private usersService: UsersService) { }
 

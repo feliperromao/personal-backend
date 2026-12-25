@@ -8,6 +8,7 @@ import UpdateTrainingInput from './dtos/update-training.dto';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { UsersService } from '@src/users/users.service';
 import { ExerciseVideoResolver } from '@src/exercises/exercise-video-resolver.service';
+import { maxTrainingExercises, maxTrainingGroups } from './dtos/create-trainig.dto';
 
 @Injectable()
 export class TrainingsService {
@@ -18,9 +19,8 @@ export class TrainingsService {
   ) {  }
 
   async searchTraining(personal_id: string, search: string, student_id: string, page: number, limit: number): Promise<{total: number, data: Training[]}> {
-    const result = await this.repository.searchTraining(personal_id, search, student_id, page, limit);
-    result.data = await this.videos.resolveAll(result.data.map(item => TrainingFactory.create(item)));
-    return result
+    const { total, data } = await this.repository.searchTraining(personal_id, search, student_id, page, limit);
+    return { total, data: await this.videos.resolveAll(data.map(item => TrainingFactory.create(item))) };
   }
 
   async getAllByPersonal(personal_id: string): Promise<Training[]> {
@@ -143,6 +143,9 @@ export class TrainingsService {
   }
 
   private normalizeStudent<T extends CreateTrainingInput | UpdateTrainingInput>(data: T): T {
+    if ((data.exercises?.length ?? 0) > maxTrainingExercises || (data.exercise_groups?.length ?? 0) > maxTrainingGroups) {
+      throw new BadRequestException('O treino excede o limite de exercícios ou combinações.');
+    }
     const studentId = data.student_id?.trim() || undefined;
     const exerciseIds = new Set((data.exercises || []).map(exercise => exercise.id));
     const groupedExerciseIds = new Set<string>();
