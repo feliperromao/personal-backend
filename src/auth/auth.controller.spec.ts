@@ -10,8 +10,8 @@ describe('reCAPTCHA nas rotas de autenticação', () => {
   let app: INestApplication;
   const originalEnv = process.env;
   const auth = {
-    login: jest.fn(),
-    registerPersonal: jest.fn(),
+    login: jest.fn().mockResolvedValue({ access_token: 'session-token', user: {} }),
+    registerPersonal: jest.fn().mockResolvedValue({ access_token: 'session-token', user: {} }),
     changePassword: jest.fn(),
   };
   const credentials = { email: 'personal@example.com', password: 'senha-de-teste' };

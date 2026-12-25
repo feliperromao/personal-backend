@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, Request, UseGuards, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, Req, Res, UseGuards, ValidationPipe } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import { AuthCredentialsDto } from './dtos/auth-credentials.dto';
 import { AuthGuard } from '@src/guards/auth.guard';
@@ -8,6 +9,7 @@ import { AllowPendingPayment } from '@src/guards/allow-pending-payment.decorator
 import { RecaptchaService } from './recaptcha.service';
 import { AllowPendingPassword } from '@src/guards/allow-pending-password.decorator';
 import { RedeemAccessLinkDto } from './dtos/redeem-access-link.dto';
+import { clearRefreshCookie, readRefreshCookie, requireSessionOrigin, setRefreshCookie } from './sessions/refresh-cookie';
 
 @Controller('auth')
 export class AuthController {
@@ -24,16 +26,42 @@ export class AuthController {
 
   @HttpCode(HttpStatus.OK)
   @Post('login')
-  async signIn(@Body() loginData: AuthCredentialsDto) {
+  @Header('Cache-Control', 'no-store')
+  async signIn(@Req() request: Request, @Res({ passthrough: true }) response: Response, @Body() loginData: AuthCredentialsDto) {
+    requireSessionOrigin(request);
     await this.recaptchaService.verify(loginData?.recaptcha_token, 'login');
-    return this.authService.login(loginData.email, loginData.password);
+    const { refresh, expiresAt, ...session } = await this.authService.login(loginData.email, loginData.password);
+    if (refresh) setRefreshCookie(response, refresh, expiresAt);
+    return session;
   }
 
   @Post('register-personal')
-  async registerPersonal(@Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) data: RegisterPersonalRequestDto) {
+  @Header('Cache-Control', 'no-store')
+  async registerPersonal(@Req() request: Request, @Res({ passthrough: true }) response: Response, @Body(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true })) data: RegisterPersonalRequestDto) {
+    requireSessionOrigin(request);
     const { recaptcha_token, ...account } = data;
     await this.recaptchaService.verify(recaptcha_token, 'register_personal');
-    return this.authService.registerPersonal(account);
+    const { refresh, expiresAt, ...session } = await this.authService.registerPersonal(account);
+    if (refresh) setRefreshCookie(response, refresh, expiresAt);
+    return session;
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  refresh(@Req() request: Request) {
+    requireSessionOrigin(request, true);
+    return this.authService.refresh(readRefreshCookie(request));
+  }
+
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @Header('Cache-Control', 'no-store')
+  async logout(@Req() request: Request, @Res({ passthrough: true }) response: Response): Promise<void> {
+    const refresh = readRefreshCookie(request);
+    requireSessionOrigin(request, Boolean(refresh));
+    await this.authService.logout(refresh, request.get('authorization'));
+    clearRefreshCookie(response);
   }
 
   @HttpCode(HttpStatus.OK)
@@ -41,14 +69,16 @@ export class AuthController {
   @AllowPendingPayment()
   @AllowPendingPassword()
   @Post('change-password')
-  async changePassword(@Request() req, @Body() data: ChangePasswordDto) {
+  async changePassword(@Req() req: Request, @Res({ passthrough: true }) response: Response, @Body() data: ChangePasswordDto) {
     await this.recaptchaService.verify(data?.recaptcha_token, 'change_password');
-    return this.authService.changePassword(
+    const result = await this.authService.changePassword(
       req['user'].id,
       data.current_password,
       data.password,
       data.confirm_password,
     );
+    clearRefreshCookie(response);
+    return result;
   }
 
   @Post('redeem-access-link')
@@ -63,7 +93,7 @@ export class AuthController {
   @UseGuards(AuthGuard)
   @AllowPendingPayment()
   @Get('profile')
-  async getProfile(@Request() req) {
+  async getProfile(@Req() req: Request) {
     return await this.authService.getProfile(req['user'].id);
   }
 }

@@ -7,6 +7,7 @@ import { UserResponseDto } from '@src/users/dtos/user-response.dto';
 import { StudentFactory } from '@src/users/user.factory';
 import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { RegisterPersonalDto } from './dtos/register-personal.dto';
+import { SessionsService } from './sessions/sessions.service';
 
 @Injectable()
 export class AuthService {
@@ -15,6 +16,7 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private userRepository: UserRepository,
+    private sessions: SessionsService,
   ) {
     this.encrypt = new Bcrypt();
   }
@@ -41,12 +43,36 @@ export class AuthService {
     return this.createSession(user);
   }
 
-  private createSession(user: UserResponseDto, version?: string) {
-    const payload = { email: user.email, sub: user.id, ver: version };
+  private async createSession(user: UserResponseDto, version?: string) {
+    const session = await this.sessions.start(user.id, version);
     return {
-      access_token: this.jwtService.sign(payload),
+      ...this.sessionResponse(user, session.id, version), refresh: session.refresh, expiresAt: session.expiresAt,
+    };
+  }
+
+  private sessionResponse(user: UserResponseDto, sid: string, version?: string) {
+    return {
+      access_token: this.jwtService.sign({ sub: user.id, sid, ver: version }),
       user,
     };
+  }
+
+  async refresh(refresh: string | undefined) {
+    const session = await this.sessions.findByRefresh(refresh);
+    const account = session && await this.usersService.findSessionUser(session.user_id);
+    if (!account || account.blocked || account.session_version !== session.user_version) throw new UnauthorizedException();
+    const { session_version, ...user } = account;
+    return this.sessionResponse(user, session._id, session_version);
+  }
+
+  async logout(refresh?: string, bearer?: string): Promise<void> {
+    const session = await this.sessions.findByRefresh(refresh);
+    if (session) await this.sessions.end(session._id);
+    const [scheme, token] = bearer?.split(' ') ?? [];
+    if (scheme !== 'Bearer' || !token) return;
+    let sid: unknown;
+    try { sid = (await this.jwtService.verifyAsync(token)).sid; } catch { return; }
+    if (typeof sid === 'string' && sid !== session?._id) await this.sessions.end(sid);
   }
 
   async changePassword(

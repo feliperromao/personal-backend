@@ -341,6 +341,30 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     },
   );
 
+  await t.test('renova e revoga somente a sessão escolhida', async () => {
+    const email = 'sessions@example.com';
+    const first = await register(email, free).expect(201);
+    const cookie = String(first.headers['set-cookie']).split(';')[0];
+    assert.match(String(first.headers['set-cookie']), /HttpOnly/i);
+    assert.match(String(first.headers['set-cookie']), /SameSite=Lax/i);
+    assert.equal(first.body.refresh, undefined);
+    const second = await api.post('/auth/login').send({
+      email, password: account(email, free).password, recaptcha_token: 'login',
+    }).expect(200);
+    const trusted = 'http://localhost:5174';
+
+    await api.post('/auth/refresh').set('Origin', 'https://other.example.test').set('Cookie', cookie).expect(403);
+    await api.post('/auth/refresh').set('Cookie', cookie).expect(403);
+    const renewed = await api.post('/auth/refresh').set('Origin', trusted).set('Cookie', cookie).expect(200);
+    await students(renewed.body.access_token).expect(200);
+    await api.post('/auth/logout').set('Origin', 'https://other.example.test').set('Cookie', cookie).expect(403);
+    await api.post('/auth/logout').set('Origin', trusted).set('Cookie', cookie).expect(204);
+    await api.post('/auth/refresh').set('Origin', trusted).set('Cookie', cookie).expect(401);
+    await students(first.body.access_token).expect(401);
+    await students(renewed.body.access_token).expect(401);
+    await students(second.body.access_token).expect(200);
+  });
+
   await t.test('admin concede acesso por prazo determinado sem abrir checkout', async () => {
     const trialPlan = await createPlan('Plano de teste', 49.9, 3);
     const { body: personal } = await register('trial@example.com', trialPlan).expect(201);

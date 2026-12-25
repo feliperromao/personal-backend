@@ -1,3 +1,4 @@
+import { SessionsService } from '@src/auth/sessions/sessions.service';
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -39,7 +40,8 @@ describe('Exercise video upload', () => {
         ExercisesService,
         ExerciseVideoStorage,
         { provide: ExerciseRepository, useValue: repository },
-        { provide: JwtService, useValue: { verifyAsync: async (token: string) => ({ sub: token }) } },
+        { provide: SessionsService, useValue: { isActive: async () => true } },
+        { provide: JwtService, useValue: { verifyAsync: async (token: string) => ({ sub: token, sid: 'test-session' }) } },
         { provide: UsersService, useValue: {
           findSessionUser: async (id: string) => ({ id, type: id }),
           getSubscriptionLimits: async () => ({ unlimited_exercises: true }),

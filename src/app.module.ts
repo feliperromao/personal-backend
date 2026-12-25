@@ -13,10 +13,12 @@ import { SubscriptionsModule } from './subscriptions/subscriptions.module';
 import { ReportsModule } from './reports/reports.module';
 import { BillingModule } from './billing/billing.module';
 import { FinanceModule } from './finance/finance.module';
+import { SessionsModule } from './auth/sessions/sessions.module';
 
 @Module({
   imports: [
     MongodbModule,
+    SessionsModule,
     UsersModule,
     PersonalsModule,
     StudentsModule,

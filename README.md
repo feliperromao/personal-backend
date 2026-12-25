@@ -73,6 +73,15 @@ para personals. Use a origem HTTPS da aplicação em `FRONTEND_APP_URL`. Cada
 link expira em 20 minutos e substitui o link anterior da mesma conta. Envie-o
 diretamente ao titular. A definição ou troca da senha encerra sessões anteriores.
 
+### Sessões de navegador
+
+O token de acesso dura 15 minutos e fica em memória. A renovação usa um cookie
+`HttpOnly` válido por até sete dias. Em produção, sirva a API e o frontend via
+HTTPS no mesmo site e configure `FRONTEND_APP_URL` com a origem exata do frontend.
+Por exemplo, o frontend em `https://www.mypersonal.app.br` pode acessar uma API no
+subdomínio `https://api.mypersonal.app.br`. A origem também é validada na renovação
+e no logout para proteger as operações autenticadas pelo cookie.
+
 ## Checkout e ativação de personals
 
 O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin e libera automaticamente planos com preço zero. Um plano pago fica pendente até o recebimento do webhook da Asaas. Se o personal já tiver um plano ativo, a troca para outro plano pago só muda os limites depois da confirmação. O plano pago escolhido pelo admin para o primeiro acesso aparece na tela de ativação ao entrar. O checkout faz uma cobrança avulsa por Pix ou cartão.

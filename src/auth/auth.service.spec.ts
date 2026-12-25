@@ -1,3 +1,4 @@
+import { SessionsService } from '@src/auth/sessions/sessions.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
 import { UsersService } from '@src/users/users.service';
@@ -42,6 +43,7 @@ describe('AuthService', () => {
       ],
       providers: [
         AuthService,
+        { provide: SessionsService, useValue: { start: async () => ({ id: 'test-session' }) } },
         UsersService,
         UserRepository,
         {

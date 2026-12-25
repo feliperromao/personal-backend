@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { SessionsService } from '@src/auth/sessions/sessions.service';
 import { JwtService } from '@nestjs/jwt';
 import { getModelToken } from '@nestjs/mongoose';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
@@ -30,8 +31,11 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
   const paymentUrl = `${monthUrl}/students/${studentId}`;
   const payment = { amount_cents: 17555, method: 'PIX' };
   const secret = randomBytes(32).toString('hex');
-  const token = (id: Types.ObjectId) =>
-    new JwtService().sign({ sub: id.toString() }, { secret });
+  const token = async (id: Types.ObjectId) => {
+    const sub = id.toString();
+    const session = await app.get(SessionsService).start(sub);
+    return new JwtService().sign({ sub, sid: session.id }, { secret });
+  };
   const { mongo, uri } = await startAuthenticatedMongo();
   let app: INestApplication;
 
@@ -91,15 +95,15 @@ test('isola o financeiro por personal, aluno e mês e preserva o valor recebido 
   ]);
   const api = request(app.getHttpServer());
   const auth = { type: 'bearer' } as const;
-  const trainer = token(personalId);
-  const other = token(otherPersonalId);
+  const trainer = await token(personalId);
+  const other = await token(otherPersonalId);
   const previousSession = new JwtService().sign(
     { sub: personalId.toString() },
     { secret: randomBytes(32).toString('hex') },
   );
 
   await api.get(monthUrl).auth(previousSession, auth).expect(401);
-  await api.get(monthUrl).auth(token(studentId), auth).expect(403);
+  await api.get(monthUrl).auth(await token(studentId), auth).expect(403);
   await api.get('/finance/2026-13').auth(trainer, auth).expect(400);
   const initial = await api
     .get(monthUrl)

@@ -7,6 +7,7 @@ import { strict as assert } from 'node:assert';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import request = require('supertest');
+import { SessionsService } from '@src/auth/sessions/sessions.service';
 import { RecaptchaService } from '@src/auth/recaptcha.service';
 import { AuthService } from '@src/auth/auth.service';
 import { Subscription } from '@src/@infra/models/subscription/mongoose/subscription.model';
@@ -23,8 +24,11 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   let app: INestApplication;
   const { mongo, uri } = await startAuthenticatedMongo();
 
-  const token = (id: string | Types.ObjectId) =>
-    new JwtService().sign({ sub: id.toString() }, { secret });
+  const token = async (id: string | Types.ObjectId) => {
+    const sub = id.toString();
+    const session = await app.get(SessionsService).start(sub);
+    return new JwtService().sign({ sub, sid: session.id }, { secret });
+  };
   const auth = { type: 'bearer' } as const;
 
   t.after(async () => {
@@ -86,8 +90,8 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   });
 
   const api = request(app.getHttpServer());
-  const trainer = token(personalId);
-  const otherTrainer = token(otherPersonalId);
+  const trainer = await token(personalId);
+  const otherTrainer = await token(otherPersonalId);
   const profile = {
     name: 'Ana Aluna',
     email: 'ana@example.test',
@@ -160,7 +164,8 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
       token: new URLSearchParams(new URL(url).hash.slice(1)).get('token'),
       password, confirm_password: password, recaptcha_token: 'synthetic-test-token',
     });
-    await api.get('/auth/profile').auth(token(id), auth).expect(403);
+    const initialSession = await token(id);
+    await api.get('/auth/profile').auth(initialSession, auth).expect(403);
     await api.post(`${studentUrl}/access-link`).auth(otherTrainer, auth).expect(404);
 
     const { body: previous } = await issue();
@@ -171,7 +176,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     await redeem(superseded.url).expect(400);
     await redeem(invitation.url).expect(200);
     await redeem(invitation.url).expect(400);
-    await api.get('/auth/profile').auth(token(id), auth).expect(401);
+    await api.get('/auth/profile').auth(initialSession, auth).expect(401);
     const session = await app.get(AuthService).login(profile.email, password);
     assert.equal(session.user.id, id);
     assert.equal(session.user.password_change_pending, false);
@@ -204,7 +209,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   await api.get(ownAnamnesis).auth(student, auth).expect(403);
   await api
     .get(`${ownAnamnesis}/access`)
-    .auth(token(legacyStudentId), auth)
+    .auth(await token(legacyStudentId), auth)
     .expect(200, { show_anamnesis: false });
   await api
     .put(studentUrl)
@@ -276,7 +281,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     .expect(200);
   await api
     .get(ownAnamnesis)
-    .auth(token(legacyStudentId), auth)
+    .auth(await token(legacyStudentId), auth)
     .expect(200, { data: null });
 
   await t.test('persiste e atualiza medidas por registro e protege o histórico', async () => {
@@ -300,7 +305,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
     const historyUrl = `${profileUrl}/measurements`;
     assert.equal(createdStudent.show_measurements, false);
     assert.equal(createdStudent.measurements, undefined);
-    await api.get(`${ownHistory}/access`).auth(token(legacyStudentId), auth).expect(200, { show_measurements: false });
+    await api.get(`${ownHistory}/access`).auth(await token(legacyStudentId), auth).expect(200, { show_measurements: false });
     await api.get(ownHistory).auth(studentToken, auth).expect(403);
     await api.get(historyUrl).auth(otherTrainer, auth).expect(404);
     await api.get(historyUrl).auth(studentToken, auth).expect(403);
