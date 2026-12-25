@@ -1,3 +1,5 @@
+import { BadGatewayException } from '@nestjs/common';
+
 export interface CheckoutRequest {
   reference: string;
   description: string;
@@ -12,7 +14,14 @@ export interface ProviderCheckout {
 export interface CheckoutNotification {
   id: string;
   checkoutId: string;
-  state: 'paid' | 'canceled' | 'expired';
+  state: 'created' | 'paid' | 'canceled' | 'expired';
+  reference?: string;
+}
+
+export class CheckoutCreationRejected extends BadGatewayException {
+  constructor() {
+    super('A Asaas recusou a criação do checkout.');
+  }
 }
 
 export type CheckoutCancellation = 'canceled' | 'inactive';
@@ -22,6 +31,8 @@ export abstract class PaymentProvider {
   abstract readonly scope: string;
   abstract createCheckout(request: CheckoutRequest): Promise<ProviderCheckout>;
   abstract cancelCheckout(id: string): Promise<CheckoutCancellation>;
+  abstract checkoutUrl(id: string): string;
+  abstract findSettledCheckout(reference: string, expectedValue: number): Promise<string | null>;
   abstract readNotification(
     headers: Record<string, unknown>,
     body: unknown,

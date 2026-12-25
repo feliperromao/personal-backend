@@ -95,7 +95,7 @@ O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin
 
 1. Configure o `.env` a partir de `.env.example`. Use `PAYMENT_PROVIDER=asaas`, `ASAAS_ENVIRONMENT=sandbox`, a chave da sua conta Sandbox em `ASAAS_API_KEY` e um token de 32 a 255 caracteres em `ASAAS_WEBHOOK_TOKEN`. No Docker Compose, mantenha a chave entre aspas simples para que o `$` seja preservado. Depois de editar o `.env`, recrie o container da API com `docker compose up -d --no-deps --force-recreate personal_app` para carregar os novos valores.
 2. Ajuste `FRONTEND_APP_URL` para a origem do frontend local. Defina `PAYMENT_RETURN_URL=https://<endereço-da-api>/billing/return` com o mesmo túnel HTTPS usado pelo webhook. A rota pública recebe o navegador da Asaas e redireciona para `/assinatura` no frontend local. O acesso ao plano é confirmado pelo webhook.
-3. Exponha a API local por um túnel HTTPS. No painel Sandbox da Asaas, cadastre `https://<endereço-da-api>/billing/webhooks/asaas` usando o valor de `ASAAS_WEBHOOK_TOKEN` como token de autenticação. Selecione `CHECKOUT_PAID`, `CHECKOUT_CANCELED` e `CHECKOUT_EXPIRED` e use entrega sequencial.
+3. Exponha a API local por um túnel HTTPS. No painel Sandbox da Asaas, cadastre `https://<endereço-da-api>/billing/webhooks/asaas` usando o valor de `ASAAS_WEBHOOK_TOKEN` como token de autenticação. Selecione `CHECKOUT_CREATED`, `CHECKOUT_PAID`, `CHECKOUT_CANCELED` e `CHECKOUT_EXPIRED` e use entrega sequencial.
 4. No admin, cadastre ao menos um plano com preço zero e um com preço positivo. Abra `/cadastro`, escolha o plano pago e conclua o checkout com os dados de teste da Asaas. Confira o webhook no painel e a liberação na tela de assinatura. Repita com o plano gratuito e com uma troca em **Perfil → Gerenciar plano**.
 
 [Ambiente Sandbox](https://docs.asaas.com/docs/sandbox) · [Cartões de teste](https://docs.asaas.com/docs/testando-pagamento-com-cart%C3%A3o-de-cr%C3%A9dito) · [Eventos de checkout](https://docs.asaas.com/docs/eventos-para-checkout)
@@ -105,6 +105,8 @@ O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin
 ### Produção
 
 Use `ASAAS_ENVIRONMENT=production`, credenciais da conta de produção e `FRONTEND_APP_URL` HTTPS. Configure os mesmos eventos na conta de produção, apontando para `/billing/webhooks/asaas` no domínio público da API. Mantenha bancos separados por ambiente. As chaves ficam exclusivamente no backend. Ao atualizar um banco existente, confira que os e-mails são únicos para que o MongoDB possa criar o índice de cadastro.
+
+A chave usada pela API também precisa consultar cobranças em `GET /v3/payments`. A API guarda cada evento de checkout autenticado no MongoDB antes de confirmar a entrega. O processo de conciliação retoma os eventos pendentes e consulta a Asaas pela referência de checkouts cuja criação ficou sem resposta. Antes de liberar em produção, confirme no Sandbox que a conta envia a referência ou a URL de retorno no evento de criação e que a cobrança liquidada pode ser consultada pela mesma referência com o campo `checkoutSession`. Acompanhe eventos do MongoDB na coleção `checkoutinboxevents` sem `processedAt` que acumularem tentativas e confira os pagamentos correspondentes no painel da Asaas.
 
 O contrato `PaymentProvider` em `src/billing/payment-provider.ts` define criação, cancelamento e leitura autenticada de webhooks. Para trocar de provedor, implemente o contrato e registre o adaptador no `BillingModule` com o nome correspondente em `PAYMENT_PROVIDER`.
 

@@ -2,7 +2,10 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ExerciseRepository } from '@src/@infra/repository/exercise/exercise.repository';
@@ -17,10 +20,15 @@ import {
 import { activeSubscriptionId } from '@src/users/personal-plan-trial';
 import { UsersService } from '@src/users/users.service';
 import SubscriptionFactory from '@src/subscriptions/subscription.factory';
-import { CheckoutNotification, PaymentProvider } from './payment-provider';
+import { CheckoutCreationRejected, CheckoutNotification, PaymentProvider } from './payment-provider';
+import { CheckoutInbox } from './checkout-inbox';
 
 @Injectable()
-export class BillingService {
+export class BillingService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(BillingService.name);
+  private timer?: NodeJS.Timeout;
+  private reconcileRun?: Promise<void>;
+
   constructor(
     private readonly users: UserRepository,
     private readonly plans: SubscriptionRepository,
@@ -28,7 +36,22 @@ export class BillingService {
     private readonly provider: PaymentProvider,
     private readonly exercises: ExerciseRepository,
     private readonly trainings: TrainingsRepository,
+    private readonly inbox: CheckoutInbox,
   ) {}
+
+  onApplicationBootstrap() {
+    this.timer = setInterval(() => {
+      if (this.reconcileRun) return;
+      this.reconcileRun = this.reconcilePayments().catch(() => {
+        this.logger.error('A conciliação de pagamentos será retomada na próxima execução.');
+      }).finally(() => { this.reconcileRun = undefined; });
+    }, 30_000).unref();
+  }
+
+  async onModuleDestroy() {
+    clearInterval(this.timer);
+    await this.reconcileRun;
+  }
 
   async listPlans() {
     const plans = await this.plans.findAll();
@@ -126,7 +149,8 @@ export class BillingService {
       provider: this.provider.scope,
       state: 'creating',
       value,
-      reservedUntil: new Date(Date.now() + 45_000),
+      reservedUntil: new Date(Date.now() + 31 * 60_000),
+      nextReconcileAt: new Date(Date.now() + 45_000),
     };
     const reserved = await this.users.updatePersonalIfUnchanged(personal, {
       payment_checkout: checkout,
@@ -144,9 +168,9 @@ export class BillingService {
         value,
       });
     } catch (error) {
-      await this.users.updatePersonalIfUnchanged(reserved, {
-        payment_checkout: null,
-      });
+      if (error instanceof CheckoutCreationRejected) {
+        await this.users.updatePersonalIfUnchanged(reserved, { payment_checkout: null });
+      }
       throw error;
     }
 
@@ -158,10 +182,23 @@ export class BillingService {
         url: hosted.url,
       },
     });
-    if (!saved)
+    if (!saved) {
+      const current = await this.users.findPersonalByCheckout(this.provider.scope, hosted.id);
+      if (current?.payment_checkout?.reference === checkout.reference) {
+        return { url: current.payment_checkout.state === 'open' ? hosted.url : null };
+      }
       throw new ConflictException(
         'O plano mudou. Recarregue a página e tente novamente.',
       );
+    }
+    const processed = await this.processStoredEvent(undefined, hosted.id).catch(() => {
+      this.logger.warn('O evento de checkout permanece pendente para conciliação.');
+      return false;
+    });
+    if (processed) {
+      const current = await this.users.findPersonalByCheckout(this.provider.scope, hosted.id);
+      if (current?.payment_checkout?.state !== 'open') return { url: null };
+    }
     return { url: hosted.url };
   }
 
@@ -197,37 +234,61 @@ export class BillingService {
     if (provider !== this.provider.name) throw new NotFoundException();
     const event = this.provider.readNotification(headers, body);
     if (!event) return;
-    await this.syncCheckout(event.checkoutId, event.state, event.id);
+    const id = await this.inbox.persist(this.provider.scope, event);
+    await this.processStoredEvent(id).catch(() => {
+      this.logger.warn('O evento de checkout permanece pendente para conciliação.');
+    });
+  }
+
+  private async processStoredEvent(id?: string, checkoutId?: string): Promise<boolean> {
+    const event = await this.inbox.claim(this.provider.scope, id, checkoutId);
+    if (!event) return false;
+    let complete = false;
+    try {
+      complete = await this.syncCheckout(event.checkoutId, event.state, event.id, event.reference);
+    } finally {
+      await this.inbox.finish(event, complete);
+    }
+    return true;
+  }
+
+  private async reconcilePayments(): Promise<void> {
+    for (let index = 0; index < 20; index++) {
+      if (!await this.processStoredEvent()) break;
+    }
+    const personal = await this.users.claimCheckoutReconciliation(this.provider.scope);
+    if (!personal?.payment_checkout) return;
+    const checkout = personal.payment_checkout;
+    const id = await this.provider.findSettledCheckout(checkout.reference, checkout.value);
+    if (id) await this.syncCheckout(id, 'paid', undefined, checkout.reference);
   }
 
   private async syncCheckout(
     checkoutId: string,
     state: CheckoutNotification['state'],
     eventId?: string,
-  ): Promise<void> {
+    reference?: string,
+  ): Promise<boolean> {
     for (let attempt = 0; attempt < 2; attempt++) {
-      const personal = await this.users.findPersonalByCheckout(
-        this.provider.scope,
-        checkoutId,
-      );
+      const personal = await this.users.findPersonalByCheckout(this.provider.scope, checkoutId)
+        ?? (reference && await this.users.findPersonalByCheckoutReference(this.provider.scope, reference));
       const checkout = personal?.toObject().payment_checkout;
-      if (
-        !personal?.pending_subscription_id ||
-        !checkout ||
-        (eventId && checkout.eventId === eventId)
-      )
-        return;
+      if (!checkout || (checkout.providerId && checkout.providerId !== checkoutId)) return false;
+      if (!personal.pending_subscription_id || (eventId && checkout.eventId === eventId)) return true;
+      if (state === 'created' && checkout.state !== 'creating') return true;
+      if (state !== 'paid' && state !== 'created' && !['open', 'creating'].includes(checkout.state)) return true;
       const payment_checkout = {
         ...checkout,
-        state,
+        state: state === 'created' ? 'open' as const : state,
+        providerId: checkoutId,
+        ...(state === 'created' && { url: this.provider.checkoutUrl(checkoutId) }),
         eventId,
       };
       if (state !== 'paid') {
-        if (checkout.state !== 'open') return;
         const saved = await this.users.updatePersonalIfUnchanged(personal, {
           payment_checkout,
         });
-        if (saved) return;
+        if (saved) return true;
         continue;
       }
       const saved = await this.users.updatePersonalIfUnchanged(personal, {
@@ -237,7 +298,7 @@ export class BillingService {
         payment_checkout,
         subscription_trial: null,
       });
-      if (saved) return;
+      if (saved) return true;
     }
     throw new ConflictException(
       'O checkout foi atualizado durante a confirmação.',

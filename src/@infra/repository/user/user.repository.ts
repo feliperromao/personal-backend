@@ -176,6 +176,28 @@ export class UserRepository {
     }).exec();
   }
 
+  findPersonalByCheckoutReference(provider: string, reference: string): Promise<User | null> {
+    return this.model.findOne({
+      type: USER_TYPE.PERSONAL, 'payment_checkout.provider': provider, 'payment_checkout.reference': reference,
+    }).exec();
+  }
+
+  async claimCheckoutReconciliation(provider: string): Promise<User | null> {
+    const now = new Date();
+    return this.model.findOneAndUpdate({
+      type: USER_TYPE.PERSONAL,
+      pending_subscription_id: { $ne: null },
+      'payment_checkout.provider': provider,
+      'payment_checkout.state': 'creating',
+      $or: [
+        { 'payment_checkout.nextReconcileAt': { $lte: now } },
+        { 'payment_checkout.nextReconcileAt': { $exists: false }, 'payment_checkout.reservedUntil': { $lte: now } },
+      ],
+    }, { $set: { 'payment_checkout.nextReconcileAt': new Date(now.getTime() + 5 * 60_000) } }, {
+      sort: { 'payment_checkout.nextReconcileAt': 1 }, returnDocument: 'after',
+    }).exec();
+  }
+
   updatePersonalIfUnchanged(personal: User, update: UserUpdate): Promise<User | null> {
     return this.model.findOneAndUpdate(this.personalBillingFilter(personal), { $set: update }, { returnDocument: 'after' }).exec();
   }

@@ -4,6 +4,7 @@ export class PersonalCheckout {
   state: 'creating' | 'open' | 'paid' | 'canceled' | 'expired';
   value: number;
   reservedUntil: Date;
+  nextReconcileAt?: Date;
   providerId?: string;
   url?: string;
   eventId?: string;

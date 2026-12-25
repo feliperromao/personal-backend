@@ -9,6 +9,7 @@ import {
 import { timingSafeEqual } from 'node:crypto';
 import {
   CheckoutCancellation,
+  CheckoutCreationRejected,
   CheckoutNotification,
   CheckoutRequest,
   PaymentProvider,
@@ -27,10 +28,14 @@ const endpoints = {
 };
 
 const eventStates = new Map<string, CheckoutNotification['state']>([
+  ['CHECKOUT_CREATED', 'created'],
   ['CHECKOUT_PAID', 'paid'],
   ['CHECKOUT_CANCELED', 'canceled'],
   ['CHECKOUT_EXPIRED', 'expired'],
 ]);
+
+const checkoutIdPattern = /^[a-zA-Z0-9-]{1,200}$/;
+const referencePattern = /^[0-9a-f]{24}-[0-9a-f-]{36}$/;
 
 @Injectable()
 export class AsaasPaymentProvider extends PaymentProvider {
@@ -44,7 +49,7 @@ export class AsaasPaymentProvider extends PaymentProvider {
     description,
     value,
   }: CheckoutRequest): Promise<ProviderCheckout> {
-    const { api, checkout, apiKey } = this.getConfig();
+    const { api, apiKey } = this.getConfig();
     const callbackBase =
       process.env.PAYMENT_RETURN_URL || process.env.FRONTEND_APP_URL;
     let returnUrl: URL;
@@ -90,21 +95,66 @@ export class AsaasPaymentProvider extends PaymentProvider {
         },
       ],
     });
+    if ([400, 401, 403, 422].includes(response.status)) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new CheckoutCreationRejected();
+    }
     await this.requireSuccess(response);
 
     const data = (await response.json().catch(() => null)) as {
       id?: unknown;
       link?: unknown;
     } | null;
-    if (typeof data?.id !== 'string' || !data.id) {
+    if (typeof data?.id !== 'string' || !checkoutIdPattern.test(data.id)) {
       throw new BadGatewayException('A Asaas não retornou um checkout válido.');
     }
-    const fallback = new URL('/checkoutSession/show', checkout);
-    fallback.searchParams.set('id', data.id);
     return {
       id: data.id,
-      url: this.isAsaasLink(data.link) ? data.link : fallback.href,
+      url: this.isAsaasLink(data.link) ? data.link : this.checkoutUrl(data.id),
     };
+  }
+
+  checkoutUrl(id: string): string {
+    const { checkout } = this.getConfig();
+    const url = new URL('/checkoutSession/show', checkout);
+    url.searchParams.set('id', id);
+    return url.href;
+  }
+
+  async findSettledCheckout(reference: string, expectedValue: number): Promise<string | null> {
+    const { api, apiKey } = this.getConfig();
+    const url = new URL(`${api}/payments`);
+    url.searchParams.set('externalReference', reference);
+    url.searchParams.set('limit', '20');
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: { accept: 'application/json', access_token: apiKey, 'user-agent': 'MyPersonal.App/1.0' },
+        redirect: 'error', signal: AbortSignal.timeout(8_000),
+      });
+    } catch { throw this.requestError(); }
+    await this.requireSuccess(response);
+    const result = await response.json() as {
+      hasMore?: unknown;
+      data?: Array<{
+        externalReference?: unknown;
+        deleted?: unknown;
+        status?: string;
+        value?: number;
+        checkoutSession?: unknown;
+      }>;
+    } | null;
+    if (!Array.isArray(result?.data) || result.hasMore !== false) return null;
+    const checkouts = new Set<string>();
+    for (const payment of result.data) {
+      if (payment?.externalReference === reference && !payment.deleted &&
+          ['CONFIRMED', 'RECEIVED'].includes(payment.status) &&
+          Number.isFinite(payment.value) && Math.round(payment.value * 100) === Math.round(expectedValue * 100) &&
+          typeof payment.checkoutSession === 'string' && checkoutIdPattern.test(payment.checkoutSession)) {
+        checkouts.add(payment.checkoutSession);
+      }
+    }
+    return checkouts.size === 1 ? [...checkouts][0] : null;
   }
 
   async cancelCheckout(id: string): Promise<CheckoutCancellation> {
@@ -151,7 +201,7 @@ export class AsaasPaymentProvider extends PaymentProvider {
     const data = body as {
       id?: unknown;
       event?: unknown;
-      checkout?: { id?: unknown };
+      checkout?: { id?: unknown; externalReference?: unknown; callback?: { successUrl?: unknown } };
     } | null;
     if (typeof data?.event !== 'string')
       throw new BadRequestException('Evento de checkout inválido.');
@@ -159,13 +209,25 @@ export class AsaasPaymentProvider extends PaymentProvider {
     if (!state) return null;
     if (
       typeof data.id !== 'string' ||
-      !data.id ||
+      !data.id || data.id.length > 200 ||
       typeof data.checkout?.id !== 'string' ||
-      !data.checkout.id
+      !checkoutIdPattern.test(data.checkout.id)
     ) {
       throw new BadRequestException('Evento de checkout sem identificador.');
     }
-    return { id: data.id, checkoutId: data.checkout.id, state };
+    const reference = this.checkoutReference(data.checkout.externalReference, data.checkout.callback?.successUrl);
+    return { id: data.id, checkoutId: data.checkout.id, state, ...(reference && { reference }) };
+  }
+
+  private checkoutReference(value: unknown, callback: unknown): string | undefined {
+    if (typeof value === 'string' && referencePattern.test(value)) return value;
+    const configured = process.env.PAYMENT_RETURN_URL || process.env.FRONTEND_APP_URL;
+    if (!configured || !URL.canParse(configured) || typeof callback !== 'string' || !URL.canParse(callback)) return undefined;
+    const expected = new URL(configured);
+    const actual = new URL(callback);
+    const path = !process.env.PAYMENT_RETURN_URL || expected.pathname === '/' ? '/assinatura' : expected.pathname;
+    const ref = actual.searchParams.get('ref');
+    if (actual.origin === expected.origin && actual.pathname === path && ref && referencePattern.test(ref)) return ref;
   }
 
   private getConfig() {

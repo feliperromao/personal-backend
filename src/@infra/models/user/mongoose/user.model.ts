@@ -13,6 +13,7 @@ const checkoutSchema = new mongoose.Schema<PersonalCheckout>({
   state: { type: String, required: true },
   value: { type: Number, required: true },
   reservedUntil: { type: Date, required: true },
+  nextReconcileAt: Date,
   providerId: String,
   url: String,
   eventId: String,
@@ -125,3 +126,5 @@ export class User extends Document {
 export const UserSchema = SchemaFactory.createForClass(User);
 UserSchema.index({ access_link_hash: 1 }, { unique: true, sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.providerId': 1 }, { sparse: true });
+UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.reference': 1 }, { sparse: true });
+UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.state': 1, 'payment_checkout.nextReconcileAt': 1 }, { sparse: true });

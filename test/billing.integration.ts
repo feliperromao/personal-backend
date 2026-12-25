@@ -8,6 +8,8 @@ import request = require('supertest');
 import Bcrypt from '../src/@infra/encrypt/bcrypt';
 import { User } from '../src/@infra/models/user/mongoose/user.model';
 import { USER_TYPE } from '../src/users/enum/user.type';
+import { BillingService } from '../src/billing/billing.service';
+import { checkoutInboxModel } from '../src/billing/checkout-inbox';
 import { startAuthenticatedMongo } from './authenticated-mongo';
 
 test('cadastro, checkout Asaas e ativação do personal', async (t) => {
@@ -28,14 +30,16 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     PAYMENT_RETURN_URL: 'https://api-test.example.com/billing/return',
   });
 
-  const attempts: Array<{ id: string; reference: string; value: number }> = [];
+  type Attempt = { id: string; reference: string; value: number };
+  const attempts: Attempt[] = [];
+  const settled = new Map<string, Attempt>();
+  let beforeCreateResponse: ((attempt: Attempt) => Promise<void>) | undefined;
   const canceled: string[] = [];
   const cancellationErrors = new Map<string, string>();
   t.mock.method(
     globalThis,
     'fetch',
-    async (input: string, init: RequestInit) => {
-      assert.equal(init.method, 'POST');
+    async (input: string | URL, init: RequestInit) => {
       const url = new URL(input);
       if (url.href === 'https://www.google.com/recaptcha/api/siteverify') {
         const params = new URLSearchParams(String(init.body));
@@ -49,6 +53,15 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
         process.env.ASAAS_API_KEY,
       );
       assert.equal(url.hostname, 'api-sandbox.asaas.com');
+      if (url.pathname === '/v3/payments') {
+        const reference = url.searchParams.get('externalReference');
+        const payment = settled.get(reference);
+        return Response.json({ hasMore: false, data: payment ? [{
+          externalReference: reference, status: 'RECEIVED',
+          value: payment.value, checkoutSession: payment.id,
+        }] : [] });
+      }
+      assert.equal(init.method, 'POST');
       if (url.pathname.endsWith('/cancel')) {
         const id = url.pathname.split('/')[3];
         const code = cancellationErrors.get(id);
@@ -63,11 +76,12 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       assert.equal(url.pathname, '/v3/checkouts');
       const payload = JSON.parse(String(init.body));
       const id = `checkout-${attempts.length + 1}`;
-      attempts.push({
+      const attempt = {
         id,
         reference: payload.externalReference,
         value: payload.items[0].value,
-      });
+      };
+      attempts.push(attempt);
       assert.deepEqual(payload.billingTypes, ['PIX', 'CREDIT_CARD']);
       assert.deepEqual(payload.chargeTypes, ['DETACHED']);
       const successUrl = new URL(payload.callback.successUrl);
@@ -77,6 +91,9 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
         successUrl.searchParams.get('ref'),
         payload.externalReference,
       );
+      const hook = beforeCreateResponse;
+      beforeCreateResponse = undefined;
+      await hook?.(attempt);
       return Response.json({ id }, { status: 200 });
     },
   );
@@ -100,6 +117,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     )
     .expect('Cache-Control', 'no-store');
   const users = app.get<Model<User>>(getModelToken(User.name));
+  const inbox = app.get<Model<{ id: string; processedAt?: Date }>>(getModelToken(checkoutInboxModel));
   const credentials = {
     email: 'admin@example.com',
     password: 'password-admin',
@@ -168,11 +186,11 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     );
     assert.equal(updated.modifiedCount, 1);
   };
-  const event = (kind: string, id: string, token = webhookToken) =>
+  const event = (kind: string, id: string, token = webhookToken, checkoutFields = {}) =>
     api
       .post('/billing/webhooks/asaas')
       .set('asaas-access-token', token)
-      .send({ event: kind, id: `evt-${kind}-${id}`, checkout: { id } });
+      .send({ event: kind, id: `evt-${kind}-${id}`, checkout: { id, ...checkoutFields } });
 
   await t.test(
     'cadastro gratuito libera a conta e protege a unicidade do e-mail',
@@ -512,5 +530,60 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
     assert.match((await createStudent(3).expect(400)).body.message, /Limite de 1 aluno/);
     assert.match((await createTraining('Treino C').expect(400)).body.message, /Limite de 1 treino/);
     assert.match((await copy().expect(400)).body.message, /Limite de 1 treino/);
+  });
+  await t.test('persiste evento antecipado e processa uma única vez após a criação', async () => {
+    const { body: personal } = await register('early-notification@example.com', paid).expect(201);
+    beforeCreateResponse = async ({ id }) => {
+      await event('CHECKOUT_PAID', id, 'invalid-token').expect(401);
+      assert.equal(await inbox.countDocuments({ id: `evt-CHECKOUT_PAID-${id}` }), 0);
+      await event('CHECKOUT_PAID', id).expect(200);
+      const stored = await inbox.findOne({ id: `evt-CHECKOUT_PAID-${id}` }).lean();
+      assert.ok(stored);
+      assert.equal(stored.processedAt, undefined);
+    };
+    assert.equal((await checkout(personal.access_token, paid).expect(200)).body.url, null);
+    const { id } = attempts.at(-1);
+    await event('CHECKOUT_PAID', id).expect(200);
+    await event('CHECKOUT_CANCELED', id).expect(200);
+    const records = await inbox.find({ id: `evt-CHECKOUT_PAID-${id}` }).lean();
+    assert.equal(records.length, 1);
+    assert.ok(records[0].processedAt);
+    assert.equal((await status(personal.access_token).expect(200)).body.active_plan_id, paid);
+  });
+
+  await t.test('recupera o ID após perda da resposta pela cobrança conciliada na Asaas', async () => {
+    const email = 'lost-checkout-response@example.com';
+    const { body: personal } = await register(email, paid).expect(201);
+    beforeCreateResponse = async (attempt) => {
+      settled.set(attempt.reference, { ...attempt, value: attempt.value + 1 });
+      throw new Error('Conexão interrompida depois de criar o checkout');
+    };
+    await checkout(personal.access_token, paid).expect(502);
+    await checkout(personal.access_token, paid).expect(409);
+    assert.equal((await status(personal.access_token).expect(200)).body.checkout_state, 'creating');
+    const billing = app.get(BillingService);
+    const runWorker = async () => {
+      await users.updateOne({ email }, { $set: { 'payment_checkout.nextReconcileAt': new Date(0) } });
+      await billing['reconcilePayments']();
+      return (await status(personal.access_token).expect(200)).body.active_plan_id;
+    };
+    assert.equal(await runWorker(), null);
+    const attempt = attempts.at(-1);
+    settled.set(attempt.reference, attempt);
+    assert.equal(await runWorker(), paid);
+  });
+
+  await t.test('reassocia checkout por referência autenticada e aceita eventos fora de ordem', async () => {
+    const { body: personal } = await register('lost-checkout-webhook@example.com', paid).expect(201);
+    beforeCreateResponse = async () => { throw new Error('Conexão interrompida'); };
+    await checkout(personal.access_token, paid).expect(502);
+    const { id, reference } = attempts.at(-1);
+    await event('CHECKOUT_EXPIRED', id).expect(200);
+    await event('CHECKOUT_CREATED', id, webhookToken, {
+      callback: { successUrl: `https://api-test.example.com/billing/return?ref=${reference}` },
+    }).expect(200);
+    assert.equal((await status(personal.access_token).expect(200)).body.checkout_state, 'open');
+    await event('CHECKOUT_PAID', id).expect(200);
+    assert.equal((await status(personal.access_token).expect(200)).body.active_plan_id, paid);
   });
 });
