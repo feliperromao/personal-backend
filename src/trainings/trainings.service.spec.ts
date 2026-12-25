@@ -146,7 +146,7 @@ describe('TrainingsService', () => {
     expect(managed.map(({ id }) => id).sort()).toEqual([published.id, draft.id].sort());
     await expect(service.getAllByStudent(input.student_id)).resolves.toEqual([published]);
     await expect(service.getAllByStudentForPersonal(input.student_id, 'other-personal')).resolves.toEqual([]);
-    await expect(service.getByIdForExecutor(legacy.id, input.student_id, USER_TYPE.STUDENT)).rejects.toThrow('Training is not available');
+    await expect(service.getByIdForExecutor(legacy._id.toString(), input.student_id, USER_TYPE.STUDENT)).rejects.toThrow('Training is not available');
   });
 
   it.each([false, true])('copies to another student with publication set to %s', async (published) => {

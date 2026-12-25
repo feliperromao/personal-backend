@@ -7,7 +7,6 @@ import { Model } from 'mongoose';
 import { User, UserSchema } from '@src/@infra/models/user/mongoose/user.model';
 import { JwtService } from '@nestjs/jwt';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
-import { CACHE_MANAGER, CacheModule } from '@nestjs/cache-manager';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import * as dotenv from 'dotenv';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
@@ -40,7 +39,6 @@ describe('AuthService', () => {
           }),
         }),
         MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
-        CacheModule.register(),
       ],
       providers: [
         AuthService,
@@ -62,14 +60,6 @@ describe('AuthService', () => {
             sign: () => "ANY_BEARER_TOKEN",
           },
         },
-        {
-          provide: CACHE_MANAGER,
-          useValue: {
-            get: jest.fn(),
-            set: jest.fn(),
-            del: jest.fn(),
-          },
-        }
       ],
     }).compile();
 

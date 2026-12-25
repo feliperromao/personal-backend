@@ -2,8 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from '@src/@infra/models/user/mongoose/user.model';
 import Bcrypt from '@src/@infra/encrypt/bcrypt';
-import { Model } from 'mongoose';
-import { ObjectId } from 'mongodb';
+import { Model, Types } from 'mongoose';
+import { USER_TYPE } from '@src/users/enum/user.type';
 import { Exercise } from '@src/@infra/models/exercise/mongoose/exercise.model';
 
 @Injectable()
@@ -25,17 +25,17 @@ export class SeedService {
     const password = await encrypt.encrypt("personal@mail.com")
     const users = [
       {
-        "_id": new ObjectId(),
+        "_id": new Types.ObjectId(),
         "name": "Personal",
         "email": "personal@mail.com",
         "password": password,
-        "type": "PERSONAL",
+        "type": USER_TYPE.PERSONAL,
         "blocked": false,
       }
     ];
 
     for (const user of users) {
-      const existingUser = await this.userModel.findOne({ email: user.email });
+      const existingUser = await this.userModel.findOne(user);
       if (existingUser) {
         console.log(`🚀 ~ user already exists: ${existingUser.name}(${existingUser.email})`)
         continue;
@@ -48,7 +48,7 @@ export class SeedService {
     console.log("migrating exercises...")
     const exercises = [
       {
-        "_id": new ObjectId(),
+        "_id": new Types.ObjectId(),
         "name": "Supino reto com alteres",
         "personal_id": "TEMPLATE",
         "instructions": "Supino reto com alteres 4x12",
@@ -57,7 +57,7 @@ export class SeedService {
         "series": 4,
       },
       {
-        "_id": new ObjectId(),
+        "_id": new Types.ObjectId(),
         "name": "Supino reto com barra",
         "personal_id": "TEMPLATE",
         "instructions": "Supino reto com barra 4x12",

@@ -4,7 +4,6 @@ import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
 import { User } from '../../models/user/mongoose/user.model';
 import { StudentDto } from '../../../users/dtos/student.dto';
-import { ObjectId } from 'mongodb';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { StudentAnamnesis } from '@src/students/student-anamnesis';
 import { StudentMeasurement } from '@src/students/student-measurement';
@@ -27,7 +26,7 @@ export class UserRepository {
   }): Promise<User> {
     await this.model.init();
     const userCreated = new this.model({
-      _id: new ObjectId(),
+      _id: new mongoose.Types.ObjectId(),
       ...dto,
     });
     return userCreated.save();
@@ -114,7 +113,7 @@ export class UserRepository {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return this.model.findOneAndUpdate({
       _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId,
-    }, data, { new: true }).exec();
+    }, data, { returnDocument: 'after' }).exec();
   }
 
   findStudentAnamnesis(id: string, access: StudentAnamnesisAccess) {
@@ -164,7 +163,7 @@ export class UserRepository {
           },
         },
       },
-    }]).exec();
+    }], { updatePipeline: true }).exec();
     return result.matchedCount === 1;
   }
 
@@ -177,7 +176,7 @@ export class UserRepository {
   }
 
   updatePersonalIfUnchanged(personal: User, update: UserUpdate): Promise<User | null> {
-    return this.model.findOneAndUpdate(this.personalBillingFilter(personal), { $set: update }, { new: true }).exec();
+    return this.model.findOneAndUpdate(this.personalBillingFilter(personal), { $set: update }, { returnDocument: 'after' }).exec();
   }
 
   async deletePersonalIfUnchanged(personal: User): Promise<boolean> {

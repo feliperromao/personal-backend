@@ -1,5 +1,4 @@
 import { InjectModel } from "@nestjs/mongoose";
-import { ObjectId } from "mongodb";
 import mongoose, { Model } from "mongoose";
 import {Training} from "@src/@infra/models/training/mongoose/training.model";
 import CreateTrainingInput from "@src/trainings/dtos/create-training.dto";
@@ -49,7 +48,7 @@ export default class TrainingsRepository {
 
   async create(data: CreateTrainingInput): Promise<Training> {
     const trainingCreated = new this.model({
-      _id: new ObjectId(),
+      _id: new mongoose.Types.ObjectId(),
       ...data
     });
 
@@ -60,7 +59,7 @@ export default class TrainingsRepository {
     const { id, student_id, ...fields } = data;
     return this.model.findByIdAndUpdate(new mongoose.Types.ObjectId(id), {
       $set: { ...fields, student_id: student_id ?? null },
-    }, { new: true }).exec();
+    }, { returnDocument: 'after' }).exec();
   }
 
   async delete(id: string) {

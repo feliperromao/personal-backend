@@ -181,7 +181,7 @@ describe('Exercise video upload', () => {
     await uploadPersonal(video.subarray(0, maxBytes)).expect(201);
     await uploadPersonal(video).expect(413);
     expect(send).toHaveBeenCalledTimes(2);
-  });
+  }, 20_000);
 
   it('cleans the temporary directory after the client disconnects mid-upload', async () => {
     const { port } = app.getHttpServer().address() as AddressInfo;

@@ -112,9 +112,9 @@ describe('TrainingProgressService', () => {
         }]
     }
     const training = await trainingRepository.create(trainingData);
-    const trainingProgress = await service.startTraining(training.id, "123", USER_TYPE.STUDENT);
+    const trainingProgress = await service.startTraining(training._id.toString(), "123", USER_TYPE.STUDENT);
     expect(trainingProgress).toBeDefined();
-    expect(trainingProgress.training_id).toEqual(training.id);
+    expect(trainingProgress.training_id).toEqual(training._id.toString());
     expect(trainingProgress.exercises.length).toEqual(training.exercises.length);
     expect(trainingProgress.name).toEqual(training.name);
     expect(trainingProgress.description).toEqual(training.description);
@@ -145,7 +145,7 @@ describe('TrainingProgressService', () => {
       }]
     });
 
-    const progress = await service.startTraining(training.id, "personal-123", USER_TYPE.PERSONAL);
+    const progress = await service.startTraining(training._id.toString(), "personal-123", USER_TYPE.PERSONAL);
 
     expect(progress.student_id).toBeUndefined();
     expect(progress.executor_id).toBe("personal-123");
@@ -255,7 +255,7 @@ describe('TrainingProgressService', () => {
       exercises: []
     });
 
-    await expect(service.startTraining(training.id, "another-personal", USER_TYPE.PERSONAL))
+    await expect(service.startTraining(training._id.toString(), "another-personal", USER_TYPE.PERSONAL))
       .rejects.toThrow("Training is not available for this user");
   });
 
@@ -263,7 +263,7 @@ describe('TrainingProgressService', () => {
     const training = await trainingRepository.create({
       name: 'Legacy assignment', show_to_student: true, personal_id: 'other-personal', student_id: 'student-123',
     });
-    await expect(service.startTraining(training.id, 'student-123', USER_TYPE.STUDENT))
+    await expect(service.startTraining(training._id.toString(), 'student-123', USER_TYPE.STUDENT))
       .rejects.toThrow('Training is not available for this user');
     expect(await service.getCurrentTraining('student-123')).toBeNull();
   });
@@ -277,7 +277,7 @@ describe('TrainingProgressService', () => {
       personal_id: "personal-123",
       exercises: []
     });
-    const progress = await service.startTraining(training.id, "student-owner", USER_TYPE.STUDENT);
+    const progress = await service.startTraining(training._id.toString(), "student-owner", USER_TYPE.STUDENT);
 
     await expect(service.finishTraining(progress.id, FINISH_STATUS.MODERADA, "another-student"))
       .rejects.toThrow("TrainingProgress not found");
@@ -303,7 +303,7 @@ describe('TrainingProgressService', () => {
         series: 3
       }]
     });
-    const progress = await service.startTraining(training.id, "student-123", USER_TYPE.STUDENT);
+    const progress = await service.startTraining(training._id.toString(), "student-123", USER_TYPE.STUDENT);
 
     const firstRecord = await service.completeSeries(progress.id, "student-123", "exercise-1", 1, 82.5);
     expect(firstRecord.completed_series).toHaveLength(1);
@@ -351,11 +351,11 @@ describe('TrainingProgressService', () => {
       }]
     });
 
-    const firstProgress = await service.startTraining(training.id, "student-123", USER_TYPE.STUDENT);
+    const firstProgress = await service.startTraining(training._id.toString(), "student-123", USER_TYPE.STUDENT);
     await service.completeSeries(firstProgress.id, "student-123", "exercise-1", 1, 42.5);
     await service.finishTraining(firstProgress.id, FINISH_STATUS.MODERADA, "student-123");
 
-    const nextProgress = await service.startTraining(training.id, "student-123", USER_TYPE.STUDENT);
+    const nextProgress = await service.startTraining(training._id.toString(), "student-123", USER_TYPE.STUDENT);
 
     expect(nextProgress.last_loads).toEqual({ "exercise-1": 42.5 });
     expect(nextProgress.exercises[0]).not.toHaveProperty("load");
@@ -375,7 +375,7 @@ describe('TrainingProgressService', () => {
       ],
       exercise_groups: [{ id: 'group-1', exercise_ids: ['exercise-1', 'exercise-2'], series: 3, rest: 75 }],
     });
-    const progress = await service.startTraining(training.id, "student-123", USER_TYPE.STUDENT);
+    const progress = await service.startTraining(training._id.toString(), "student-123", USER_TYPE.STUDENT);
 
     const updated = await service.completeGroupSeries(progress.id, "student-123", 'group-1', 1, [
       { exercise_id: 'exercise-1', load: 12 },
@@ -413,7 +413,7 @@ describe('TrainingProgressService', () => {
         series: 3
       }]
     });
-    const progress = await service.startTraining(training.id, "student-owner", USER_TYPE.STUDENT);
+    const progress = await service.startTraining(training._id.toString(), "student-owner", USER_TYPE.STUDENT);
 
     await expect(service.completeSeries(progress.id, "another-student", "exercise-1", 1, 40))
       .rejects.toThrow("Active TrainingProgress not found");
@@ -450,7 +450,7 @@ describe('TrainingProgressService', () => {
         }]
     }
     const training = await trainingRepository.create(trainingData);
-    const trainingProgress = await service.startTraining(training.id, "123", USER_TYPE.STUDENT);
+    const trainingProgress = await service.startTraining(training._id.toString(), "123", USER_TYPE.STUDENT);
     const status = FINISH_STATUS.MODERADA;
     const feedback = "Great job!";
     const finished = await service.finishTraining(trainingProgress.id, status, "123", feedback);
@@ -493,12 +493,12 @@ describe('TrainingProgressService', () => {
       ]
     }
     const training = await trainingRepository.create(trainingData);
-    const trainingProgress = await service.startTraining(training.id, "123", USER_TYPE.STUDENT);
+    const trainingProgress = await service.startTraining(training._id.toString(), "123", USER_TYPE.STUDENT);
     const canceled = await service.cancelTraining(trainingProgress.id, "123");
     expect(canceled).toBeTruthy();
     expect(await service.getCurrentTraining("123")).toBeNull();
-    await expect(service.startTraining(training.id, "123", USER_TYPE.STUDENT)).resolves.toMatchObject({
-      training_id: training.id,
+    await expect(service.startTraining(training._id.toString(), "123", USER_TYPE.STUDENT)).resolves.toMatchObject({
+      training_id: training._id.toString(),
     });
   });
 
@@ -527,8 +527,8 @@ describe('TrainingProgressService', () => {
     const secondTraining = await trainingRepository.create({ ...workout, name: 'Treino B' });
 
     const results = await Promise.allSettled([
-      service.startTraining(firstTraining.id, executor, USER_TYPE.STUDENT),
-      service.startTraining(secondTraining.id, executor, USER_TYPE.STUDENT),
+      service.startTraining(firstTraining._id.toString(), executor, USER_TYPE.STUDENT),
+      service.startTraining(secondTraining._id.toString(), executor, USER_TYPE.STUDENT),
     ]);
     expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1);
     expect(results).toContainEqual(expect.objectContaining({
@@ -539,8 +539,8 @@ describe('TrainingProgressService', () => {
     const current = await service.getCurrentTraining(executor);
     expect(await model.countDocuments({ executor_id: executor })).toBe(1);
     await service.finishTraining(current.id, FINISH_STATUS.MODERADA, executor);
-    await expect(service.startTraining(secondTraining.id, executor, USER_TYPE.STUDENT)).resolves.toMatchObject({
-      training_id: secondTraining.id,
+    await expect(service.startTraining(secondTraining._id.toString(), executor, USER_TYPE.STUDENT)).resolves.toMatchObject({
+      training_id: secondTraining._id.toString(),
     });
   });
 });

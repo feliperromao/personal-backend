@@ -122,7 +122,7 @@ export class BillingService {
     }
 
     const checkout: PersonalCheckout = {
-      reference: `${personal.id}-${randomUUID()}`,
+      reference: `${personal._id.toString()}-${randomUUID()}`,
       provider: this.provider.scope,
       state: 'creating',
       value,

@@ -2,8 +2,11 @@ import { StudentResponseDto } from './dtos/user-response.dto';
 import { User as UserMongoModel } from "@src/@infra/models/user/mongoose/user.model";
 import { USER_TYPE } from './enum/user.type';
 
+type UserResponseSource = Pick<UserMongoModel, '_id' | 'name' | 'email' | 'blocked'>
+  & Partial<Pick<UserMongoModel, Exclude<keyof StudentResponseDto, 'id'>>>;
+
 export class StudentFactory {
-  static create(model: UserMongoModel): StudentResponseDto {
+  static create(model: UserResponseSource): StudentResponseDto {
     return {
       id: model._id.toString(),
       name: model.name,

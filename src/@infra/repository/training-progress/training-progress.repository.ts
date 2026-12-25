@@ -1,5 +1,4 @@
 import { InjectModel } from "@nestjs/mongoose";
-import { ObjectId } from "mongodb";
 import mongoose, { Model } from "mongoose";
 import { CompletedSeries, TrainingProgress } from "@src/@infra/models/training-progress/mongoose/training-progress.model";
 import Training from "@src/trainings/training.entity";
@@ -22,7 +21,7 @@ export default class TrainingProgressRepository {
     await this.model.init();
     const training_id = training.id
     const currentTraining = {
-      _id: new ObjectId(),
+      _id: new mongoose.Types.ObjectId(),
       training_id: training_id,
       name: training.name,
       description: training.description ?? null,
@@ -89,7 +88,7 @@ export default class TrainingProgressRepository {
     return await this.model.findOneAndUpdate(
       { _id: new mongoose.Types.ObjectId(id), ...this.activeExecutions(executor_id) },
       { $set: data, $unset: { active_executor_id: 1 } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
   }
 

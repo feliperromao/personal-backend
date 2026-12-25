@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
-import mongoose, { FilterQuery, Model } from 'mongoose';
-import { ObjectId } from 'mongodb';
+import mongoose, { QueryFilter, Model } from 'mongoose';
 import { DEFAULT_EXERCISE_OWNER, Exercise } from "@src/@infra/models/exercise/mongoose/exercise.model";
 import { ExerciseDto } from "@src/exercises/dtos/exercise.dto";
 import { DefaultExerciseInput } from '@src/exercises/inputs/default-exercise.input';
@@ -16,7 +15,7 @@ export class ExerciseRepository {
 
   async create(exerciseData: ExerciseDto | (DefaultExerciseInput & { personal_id: typeof DEFAULT_EXERCISE_OWNER; video?: string })): Promise<Exercise> {
     const exerciseCreated = new this.model({
-      _id: new ObjectId(),
+      _id: new mongoose.Types.ObjectId(),
       ...exerciseData,
     });
     return await exerciseCreated.save();
@@ -33,12 +32,12 @@ export class ExerciseRepository {
   }
 
   private async updateExercise(
-    id: string, filter: FilterQuery<Exercise>, data: Partial<Exercise>, video?: string | null, unset: string[] = [],
+    id: string, filter: QueryFilter<Exercise>, data: Partial<Exercise>, video?: string | null, unset: string[] = [],
   ): Promise<Exercise> {
     if (!mongoose.isObjectIdOrHexString(id)) return null;
     const fields = Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined));
     const query = { _id: new mongoose.Types.ObjectId(id), ...filter };
-    const options = { new: true };
+    const options = { returnDocument: 'after' } as const;
     if (video === undefined) {
       return this.model.findOneAndUpdate(query, {
         $set: fields,
@@ -60,7 +59,7 @@ export class ExerciseRepository {
           ],
         },
       },
-    }], options).exec();
+    }], { ...options, updatePipeline: true }).exec();
   }
 
   async hasVideo(video: string): Promise<boolean> {
@@ -93,7 +92,7 @@ export class ExerciseRepository {
     return this.model.findOneAndUpdate(
       { _id: new mongoose.Types.ObjectId(id), ...defaultExerciseFilter },
       { $set: { active } },
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
   }
 

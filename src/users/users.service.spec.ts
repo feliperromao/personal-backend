@@ -5,7 +5,6 @@ import { MongoMemoryServer } from 'mongodb-memory-server';
 import { Model } from 'mongoose';
 import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { MongooseModule, getModelToken } from '@nestjs/mongoose';
-import { CACHE_MANAGER, CacheModule } from '@nestjs/cache-manager';
 import { PersonalDto } from './dtos/personal.dto';
 import { StudentDto } from './dtos/student.dto';
 import { USER_TYPE } from './enum/user.type';
@@ -36,7 +35,6 @@ describe('UsersService', () => {
           }),
         }),
         MongooseModule.forFeature([{ name: User.name, schema: UserSchema }]),
-        CacheModule.register(),
       ],
       providers: [
         UsersService,
@@ -52,14 +50,6 @@ describe('UsersService', () => {
               max_training: 100,
               price_brl: 49.9,
             }),
-          },
-        },
-        {
-          provide: CACHE_MANAGER,
-          useValue: {
-            get: jest.fn(),
-            set: jest.fn(),
-            del: jest.fn(),
           },
         },
       ],

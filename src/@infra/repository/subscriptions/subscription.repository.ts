@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { InjectModel } from "@nestjs/mongoose";
 import mongoose, { Model } from 'mongoose';
-import { ObjectId } from 'mongodb';
 import { Subscription } from "@src/@infra/models/subscription/mongoose/subscription.model";
 import { SubscriptionDto } from "@src/subscriptions/dtos/create-subscription.dto";
 
@@ -20,7 +19,7 @@ export class SubscriptionRepository {
 
   async create(data: SubscriptionDto): Promise<Subscription> {
     const document = new this.model({
-      _id: new ObjectId(),
+      _id: new mongoose.Types.ObjectId(),
       ...data,
     });
     return await document.save();
@@ -30,7 +29,7 @@ export class SubscriptionRepository {
     return await this.model.findByIdAndUpdate(
       new mongoose.Types.ObjectId(id),
       data,
-      { new: true },
+      { returnDocument: 'after' },
     ).exec();
   }
 
