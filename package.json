@@ -28,7 +28,9 @@
     "seed": "node src/seed/seed.js"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.1197.0",
     "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/cloudfront-signer": "^3.1193.0",
     "@nestjs/common": "^12.7.6",
     "@nestjs/core": "^12.7.6",
     "@nestjs/jwt": "^12.0.5",

@@ -110,13 +110,14 @@ O contrato `PaymentProvider` em `src/billing/payment-provider.ts` define criaç�
 
 ## Vídeos dos exercícios
 
-O personal pode enviar um MP4 de até 20 MB ao cadastrar ou editar um exercício próprio. O administrador tem o mesmo controle em **Administração → Exercícios padrão**. Durante o upload, o backend grava o arquivo em `temp/exercise-videos/`, envia ao S3 por stream e apaga o temporário ao encerrar a requisição, inclusive em caso de erro. O MongoDB recebe o endereço do vídeo no CloudFront.
+O personal pode enviar um MP4 de até 20 MB ao cadastrar ou editar um exercício próprio. O administrador tem o mesmo controle em **Administração → Exercícios padrão**. Os MP4 enviados ao S3 são privados. A API inclui links CloudFront assinados por até cinco minutos nas respostas autorizadas. O MongoDB guarda o endereço sem assinatura. Os links de plataformas externas seguem as permissões dessas plataformas.
 
-1. Crie um bucket S3 com o bloqueio de acesso público habilitado. Na distribuição do CloudFront, use o bucket como origem S3 e configure o Origin Access Control (OAC) para sempre assinar requisições. Conceda `s3:GetObject` em `exercise-videos/*` ao serviço CloudFront e limite a permissão pelo ARN da distribuição. Configure HTTPS para os visitantes. [Configuração do OAC na AWS](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html)
-2. Use uma credencial IAM com `s3:PutObject` e `s3:DeleteObject` limitados a `exercise-videos/*`.
-3. Preencha `AWS_REGION`, `AWS_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` e `CLOUDFRONT_BASE_URL` no `.env` do backend. Use a origem HTTPS da distribuição ou do domínio personalizado, sem caminho. Preencha `AWS_SESSION_TOKEN` se a credencial for temporária. Reinicie o backend após a configuração.
+1. Use um bucket S3 com acesso público bloqueado e conceda `s3:GetObject` à distribuição CloudFront por meio de um Origin Access Control. [Configuração do OAC na AWS](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-restricting-access-to-s3.html)
+2. Configure o comportamento `exercise-videos/*` para exigir URLs assinadas por um grupo de chaves confiável, aceitar apenas `GET` e `HEAD` e desabilitar o cache. Invalide `/exercise-videos/*` ao ativar essa regra e verifique que uma URL sem assinatura recebe HTTP 403. [Grupo de chaves do CloudFront](https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/private-content-trusted-signers.html)
+3. Use uma credencial IAM com `s3:PutObject` e `s3:DeleteObject` limitados a `exercise-videos/*` e `cloudfront:CreateInvalidation` para a distribuição usada pela API.
+4. Preencha `AWS_REGION`, `AWS_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `CLOUDFRONT_BASE_URL`, `CLOUDFRONT_DISTRIBUTION_ID`, `CLOUDFRONT_PUBLIC_KEY_ID` e `CLOUDFRONT_PRIVATE_KEY_BASE64` no ambiente do backend. Use a origem HTTPS da distribuição, sem caminho, e codifique a chave privada PEM em base64. Preencha `AWS_SESSION_TOKEN` se a credencial AWS for temporária.
 
-Ao trocar ou remover um vídeo, ou excluir o exercício, o backend apaga do S3 o arquivo anterior após salvar a alteração. O MongoDB registra as exclusões pendentes para que o backend tente novamente se o S3 falhar. Fichas e treinos em andamento passam a consultar o vídeo atual do exercício. Links já armazenados no cache do CloudFront podem continuar disponíveis até a expiração.
+A exclusão e a substituição removem o objeto anterior do S3 e invalidam seu caminho na distribuição. A fila de limpeza mantém a operação pendente até a AWS aceitar a invalidação. O CloudFront ainda precisa distribuir a invalidação pelas bordas.
 
 ## TODO
 - [x] Login

@@ -237,6 +237,9 @@ describe('ExercisesService', () => {
     const newVideo = `${origin}/${newKey}`;
     jest.replaceProperty(process, 'env', { ...process.env, CLOUDFRONT_BASE_URL: origin });
     const storage = module.get(ExerciseVideoStorage);
+    const signed = `${newVideo}?Signature=test`;
+    expect(storage.viewerUrl(oldVideo)).toBeUndefined();
+    jest.spyOn(storage, 'viewerUrl').mockImplementation(video => video ? `${video}?Signature=test` : undefined);
     jest.spyOn(storage, 'upload').mockResolvedValue({ key: newKey, url: newVideo });
     const deleteVideo = jest.spyOn(storage, 'delete').mockRejectedValueOnce(new Error('S3 unavailable')).mockResolvedValue(undefined);
     const fields = { name: 'Supino', type: EXERCISE_TYPE.CHEST, personal_id: 'owner', rest: 60, series: 3 };
@@ -244,10 +247,12 @@ describe('ExercisesService', () => {
     const exerciseId = new Types.ObjectId(exercise.id);
     const savedWorkout = { personal_id: 'owner', exercises: [exercise] };
 
-    await expect(service.update(exercise.id, fields, {} as Express.Multer.File)).resolves.toMatchObject({ video: newVideo });
+    await expect(service.update(exercise.id, fields, {} as Express.Multer.File)).resolves.toMatchObject({ video: signed });
     expect(await model.findById(exerciseId).lean()).toMatchObject({ video: newVideo, pending_video_deletions: [oldVideo] });
     const resolver = new ExerciseVideoResolver(repository, storage);
-    await expect(resolver.resolve(savedWorkout)).resolves.toMatchObject({ exercises: [{ video: newVideo, series: 3 }] });
+    await expect(resolver.resolve(savedWorkout)).resolves.toMatchObject({ exercises: [{ video: signed, series: 3 }] });
+    await expect(resolver.resolve({ ...savedWorkout, personal_id: 'other', exercises: [{ ...exercise }] }))
+      .resolves.toMatchObject({ exercises: [{ video: undefined, series: 3 }] });
 
     await service['retryVideoDeletions']();
     expect(deleteVideo.mock.calls).toEqual([[oldKey], [oldKey]]);

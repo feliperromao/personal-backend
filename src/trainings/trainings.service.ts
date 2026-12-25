@@ -146,6 +146,8 @@ export class TrainingsService {
     if ((data.exercises?.length ?? 0) > maxTrainingExercises || (data.exercise_groups?.length ?? 0) > maxTrainingGroups) {
       throw new BadRequestException('O treino excede o limite de exercícios ou combinações.');
     }
+    const exercises = data.exercises?.map(exercise => ({ ...exercise }));
+    this.videos.hideManagedVideos({ personal_id: data.personal_id, exercises });
     const studentId = data.student_id?.trim() || undefined;
     const exerciseIds = new Set((data.exercises || []).map(exercise => exercise.id));
     const groupedExerciseIds = new Set<string>();
@@ -170,6 +172,7 @@ export class TrainingsService {
       ...data,
       student_id: studentId,
       show_to_student: Boolean(studentId && data.show_to_student),
+      exercises,
       exercise_groups: exerciseGroups,
     } as T;
   }

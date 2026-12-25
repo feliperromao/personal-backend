@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, Param, Post, Put, Query, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
 import { AuthGuard } from '@src/guards/auth.guard';
 import { Roles } from '@src/guards/roles.decorator';
 import { RolesGuard } from '@src/guards/roles.guard';
@@ -35,6 +35,7 @@ export class TrainingsController {
   }
 
   @Post('/:id/copy')
+  @Header('Cache-Control', 'private, no-store')
   async copyTraining(
     @Headers('user_id') personalId: string,
     @Param() { id }: CopyTrainingParams,

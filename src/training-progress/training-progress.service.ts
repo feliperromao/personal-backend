@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import TrainingProgressRepository from '@src/@infra/repository/training-progress/training-progress.repository';
 import { TrainingsService } from '@src/trainings/trainings.service';
 import TrainingProgress from './training-progress.entity';
@@ -18,7 +18,7 @@ export class TrainingProgressService {
   async getCurrentTraining(executorId: string): Promise<TrainingProgress>  {
     const model = await this.repository.getCurrentTraining(executorId);
     if (model) {
-      return this.videos.resolve(TrainingProgressFactory.create(model));
+      return this.presentProgress(TrainingProgressFactory.create(model), executorId);
     }
     return null
   }
@@ -60,7 +60,7 @@ export class TrainingProgressService {
     if (!model) {
       throw new NotFoundException(`TrainingProgress not found (id: ${id})`);
     };
-    return this.videos.resolve(TrainingProgressFactory.create(model));
+    return this.presentProgress(TrainingProgressFactory.create(model), executorId);
   }
 
   async completeSeries(id: string, executorId: string, exercise_id: string, series: number, load: number): Promise<TrainingProgress> {
@@ -83,7 +83,7 @@ export class TrainingProgressService {
       load,
       completed_at: new Date()
     });
-    return this.videos.resolve(TrainingProgressFactory.create(model));
+    return this.presentProgress(TrainingProgressFactory.create(model), executorId);
   }
 
   async completeGroupSeries(
@@ -126,7 +126,7 @@ export class TrainingProgressService {
         completed_at: completedAt,
       })),
     );
-    return this.videos.resolve(TrainingProgressFactory.create(model));
+    return this.presentProgress(TrainingProgressFactory.create(model), executorId);
   }
 
   async cancelTraining(id: string, executorId: string): Promise<boolean> {
@@ -135,6 +135,18 @@ export class TrainingProgressService {
       throw new NotFoundException(`TrainingProgress not found (id: ${id})`);
     }
     return canceled;
+  }
+
+  private async presentProgress(progress: TrainingProgress, executorId: string): Promise<TrainingProgress> {
+    if (!progress.exercises?.length) return progress;
+    try {
+      const training = await this.trainings.getTrainingForExecution(progress.training_id, executorId, progress.executor_type ?? USER_TYPE.STUDENT);
+      if (training.personal_id !== progress.personal_id) return this.videos.hideManagedVideos(progress);
+    } catch (error) {
+      if (!(error instanceof ForbiddenException || error instanceof NotFoundException)) throw error;
+      return this.videos.hideManagedVideos(progress);
+    }
+    return this.videos.resolve(progress);
   }
 
 }

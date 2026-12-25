@@ -23,6 +23,7 @@ export class TrainingProgressController {
   ) {}
 
   @Get('/')
+  @Header('Cache-Control', 'private, no-store')
   async getTrainings(@Req() request: Request) {
     const user = request['user'];
     return user.type === USER_TYPE.PERSONAL
@@ -46,12 +47,14 @@ export class TrainingProgressController {
   }
 
   @Get('/:id')
+  @Header('Cache-Control', 'private, no-store')
   async showTraining(@Req() request: Request, @Param('id') trainingId: string) {
     const user = request['user'];
     return await this.trainingService.getByIdForExecutor(trainingId, user.id, user.type)
   }
 
   @Post('/start')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async startTraining(@Req() request: Request, @Body() body: StartTrainingDto) {
     const user = request['user'];
@@ -59,6 +62,7 @@ export class TrainingProgressController {
   }
 
   @Post('/finish')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async finishTraining(@Req() request: Request, @Body() Body: FinishTrainingDto) {
     const { id, status, feedback } = Body
@@ -66,6 +70,7 @@ export class TrainingProgressController {
   }
 
   @Post('/series')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async completeSeries(@Req() request: Request, @Body() body: CompleteSeriesDto) {
     const { id, exercise_id, series, load } = body;
@@ -73,6 +78,7 @@ export class TrainingProgressController {
   }
 
   @Post('/series-group')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.OK)
   async completeGroupSeries(@Req() request: Request, @Body() body: CompleteGroupSeriesDto) {
     return await this.trainingProgressService.completeGroupSeries(

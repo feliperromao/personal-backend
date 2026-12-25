@@ -42,39 +42,39 @@ export class ExercisesService implements OnApplicationBootstrap, OnModuleDestroy
     const exercise = await this.saveWithVideo(file, (video) => this.repository.create({
       ...exerciseData, ...(video ? { video } : {}),
     }));
-    return ExerciseFactory.create(exercise)
+    return this.videoStorage.forViewer(ExerciseFactory.create(exercise));
   }
 
   async update(id: string, { remove_video, ...data }: ExerciseDto & { remove_video?: boolean }, file?: Express.Multer.File): Promise<Exercise> {
     const exercise = await this.updateWithVideo(file, remove_video, (video) => this.repository.update(id, data, video), 'Exercício não encontrado.');
-    return ExerciseFactory.create(exercise)
+    return this.videoStorage.forViewer(ExerciseFactory.create(exercise));
   }
 
   async getAllByPersonal(personal_id: string, search = '', exercise_type: ExerciseCategory | '' = '', page = 1, limit = 10): Promise<{ total: number; data: Exercise[] }> {
     const { total, data } = await this.repository.getAllByPersonal(personal_id, search, exercise_type, page, limit);
-    return { total, data: data.map(exercise => ExerciseFactory.create(exercise)) };
+    return { total, data: data.map(exercise => this.videoStorage.forViewer(ExerciseFactory.create(exercise))) };
   }
 
   async getDefaultExercises() {
     const exercises = await this.repository.getDefaultExercises();
-    return exercises.map(ExerciseFactory.createAdminDefault);
+    return exercises.map(exercise => this.videoStorage.forViewer(ExerciseFactory.createAdminDefault(exercise)));
   }
 
   async getActiveDefaultExercises() {
     const exercises = await this.repository.getDefaultExercises(true);
-    return exercises.map(ExerciseFactory.createDefault);
+    return exercises.map(exercise => this.videoStorage.forViewer(ExerciseFactory.createDefault(exercise)));
   }
 
   async createDefault({ name, type, active }: DefaultExerciseInput, file?: Express.Multer.File) {
     const exercise = await this.saveWithVideo(file, (video) => this.repository.create({
       name, type, video, active: active ?? true, personal_id: DEFAULT_EXERCISE_OWNER,
     }));
-    return ExerciseFactory.createAdminDefault(exercise);
+    return this.videoStorage.forViewer(ExerciseFactory.createAdminDefault(exercise));
   }
 
   async updateDefault(id: string, { remove_video, ...data }: UpdateDefaultExerciseInput, file?: Express.Multer.File) {
     const exercise = await this.updateWithVideo(file, remove_video, (video) => this.repository.updateDefault(id, data, video), 'Exercício padrão não encontrado.');
-    return ExerciseFactory.createAdminDefault(exercise);
+    return this.videoStorage.forViewer(ExerciseFactory.createAdminDefault(exercise));
   }
 
   private async updateWithVideo(
@@ -113,7 +113,7 @@ export class ExercisesService implements OnApplicationBootstrap, OnModuleDestroy
   async updateDefaultStatus(id: string, active: boolean) {
     const exercise = await this.repository.updateDefaultStatus(id, active);
     if (!exercise) throw new NotFoundException('Exercício padrão não encontrado.');
-    return ExerciseFactory.createAdminDefault(exercise);
+    return this.videoStorage.forViewer(ExerciseFactory.createAdminDefault(exercise));
   }
 
   async delete(id: string, personalId: string): Promise<void> {
@@ -132,6 +132,7 @@ export class ExercisesService implements OnApplicationBootstrap, OnModuleDestroy
     try {
       for (const video of exercise.pending_video_deletions ?? []) {
         const key = this.videoStorage.keyFromUrl(video);
+        if (!key && this.videoStorage.isManagedVideo(video)) throw new Error('Origem do vídeo privado indisponível.');
         if (key && !await this.repository.hasVideo(video)) await this.videoStorage.delete(key);
         await this.repository.acknowledgeVideoDeletion(exercise._id, video);
       }

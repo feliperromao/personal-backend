@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors, UsePipes, ValidationPipe } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, Headers, HttpCode, HttpStatus, Param, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors, UsePipes, ValidationPipe } from '@nestjs/common';
 import { ExercisesService } from '@src/exercises/exercises.service';
 import { AuthGuard } from '@src/guards/auth.guard';
 import { Roles } from '@src/guards/roles.decorator';
@@ -26,11 +26,13 @@ export class ExercisesController {
   }
 
   @Get('/defaults')
+  @Header('Cache-Control', 'private, no-store')
   async getDefaultExercises() {
     return await this.service.getActiveDefaultExercises();
   }
 
   @Post('/')
+  @Header('Cache-Control', 'private, no-store')
   @HttpCode(HttpStatus.CREATED)
   @UseInterceptors(ExerciseVideoUploadInterceptor)
   async createExercise(@Headers() headers: any, @Body() body: CreateExerciseInput, @UploadedFile() video?: Express.Multer.File) {
@@ -47,6 +49,7 @@ export class ExercisesController {
   }
 
   @Put('/:id')
+  @Header('Cache-Control', 'private, no-store')
   @UseInterceptors(ExerciseVideoUploadInterceptor)
   async updateExercise(@Param('id') id: string, @Headers() headers: any, @Body() body: UpdateExerciseInput, @UploadedFile() video?: Express.Multer.File) {
     const { user_id } = headers

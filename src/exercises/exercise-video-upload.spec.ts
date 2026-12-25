@@ -1,3 +1,5 @@
+import { CloudFrontClient, CreateInvalidationCommand } from '@aws-sdk/client-cloudfront';
+import { generateKeyPairSync } from 'node:crypto';
 import { SessionsService } from '@src/auth/sessions/sessions.service';
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { INestApplication } from '@nestjs/common';
@@ -21,6 +23,7 @@ import { ExercisesService } from './exercises.service';
 const mp4 = Buffer.from('00000018667479706d7034320000000069736f6d6d703432', 'hex');
 const catalogUrl = '/admin/exercises';
 const tempDirectory = resolve('temp', 'exercise-videos');
+const signingKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' });
 
 describe('Exercise video upload', () => {
   let app: INestApplication;
@@ -60,7 +63,11 @@ describe('Exercise video upload', () => {
       AWS_ACCESS_KEY_ID: 'test',
       AWS_SECRET_ACCESS_KEY: 'test',
       CLOUDFRONT_BASE_URL: 'https://videos.example.com',
+      CLOUDFRONT_PUBLIC_KEY_ID: 'test-key',
+      CLOUDFRONT_DISTRIBUTION_ID: 'test-distribution',
+      CLOUDFRONT_PRIVATE_KEY_BASE64: Buffer.from(signingKey).toString('base64'),
     });
+    jest.spyOn(CloudFrontClient.prototype, 'send').mockResolvedValue({} as never);
     existingUploads = await listTemporaryUploads();
     repository.create.mockReset().mockImplementation(async (fields) => ({ _id: 'exercise', ...fields }));
     repository.update.mockReset().mockImplementation(async (_id, fields, video) => ({ _id, ...fields, video }));
@@ -112,11 +119,19 @@ describe('Exercise video upload', () => {
       const body = command.input.Body as ReadStream;
       expect(String(body.path)).toMatch(`${tempDirectory}/upload-`);
       expect(await readFile(body.path)).toEqual(mp4);
-      expect(command.input).toMatchObject({ ContentType: 'video/mp4', ContentLength: mp4.length });
+      expect(command.input).toMatchObject({ ContentType: 'video/mp4', ContentLength: mp4.length, CacheControl: 'private, no-store' });
       return {};
     });
     const { body } = await upload().expect(201);
-    expect(body).toMatchObject({ name: 'Agachamento', active: false, video: expect.stringMatching(/^https:\/\/videos\.example\.com\/exercise-videos\/.+\.mp4$/) });
+    expect(body).toMatchObject({ name: 'Agachamento', active: false });
+    const video = new URL(body.video);
+    expect(video.origin).toBe('https://videos.example.com');
+    expect(video.pathname).toMatch(/^\/exercise-videos\/.+\.mp4$/);
+    expect(video.searchParams.get('Signature')).toBeTruthy();
+    expect(video.searchParams.get('Hash-Algorithm')).toBe('SHA256');
+    const expiry = Number(video.searchParams.get('Expires'));
+    expect(expiry).toBeGreaterThan(Date.now() / 1000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() / 1000 + 300);
     expect(send).toHaveBeenCalledTimes(1);
   });
 
@@ -129,9 +144,14 @@ describe('Exercise video upload', () => {
     const { body } = await request(app.getHttpServer()).put(`${catalogUrl}/exercise`)
       .set('Authorization', `Bearer ${USER_TYPE.ADMIN}`).field('name', 'Agachamento').field('type', 'LEGS')
       .attach('video', mp4, 'novo.mp4').expect(200);
-    expect(repository.updateDefault).toHaveBeenCalledWith('exercise', expect.objectContaining({ name: 'Agachamento' }), body.video);
+    const video = new URL(body.video);
+    expect(repository.updateDefault).toHaveBeenCalledWith('exercise', expect.objectContaining({ name: 'Agachamento' }), `${video.origin}${video.pathname}`);
     expect(send.mock.lastCall[0]).toBeInstanceOf(DeleteObjectCommand);
     expect(send.mock.lastCall[0].input).toMatchObject({ Key: oldKey });
+    expect(CloudFrontClient.prototype.send).toHaveBeenLastCalledWith(expect.any(CreateInvalidationCommand), expect.anything());
+    expect(jest.mocked(CloudFrontClient.prototype.send).mock.lastCall[0].input).toMatchObject({
+      DistributionId: 'test-distribution', InvalidationBatch: { Paths: { Items: [`/${oldKey}*`] } },
+    });
   });
 
   it('accepts a trainer upload and parses numeric fields in multipart requests', async () => {

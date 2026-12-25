@@ -40,7 +40,7 @@ describe('TrainingsService', () => {
       providers: [
         TrainingsService,
         TrainingsRepository,
-        { provide: ExerciseVideoResolver, useValue: { resolve: async (item) => item, resolveAll: async (items) => items } },
+        { provide: ExerciseVideoResolver, useValue: { resolve: async (item) => item, resolveAll: async (items) => items, hideManagedVideos: (item) => item } },
         {
           provide: UsersService,
           useValue: {
