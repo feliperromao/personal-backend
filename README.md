@@ -87,6 +87,44 @@ Por exemplo, o frontend em `https://www.mypersonal.app.br` pode acessar uma API 
 subdomínio `https://api.mypersonal.app.br`. A origem também é validada na renovação
 e no logout para proteger as operações autenticadas pelo cookie.
 
+## Autenticação do aluno no Android
+
+Crie uma chave Android no reCAPTCHA Enterprise para o pacote `br.app.mypersonal`.
+Use uma chave própria de homologação com suporte a instalações fora da Play Store
+para verificar o APK de debug. Habilite a API de avaliações no projeto Google Cloud.
+[Configuração do SDK Android](https://docs.cloud.google.com/recaptcha/docs/instrument-android-apps)
+
+Configure as variáveis na API NestJS e publique a versão que contém as rotas
+`/auth/android/*`:
+
+| Variável | Valor |
+| --- | --- |
+| `RECAPTCHA_ANDROID_ENABLED` | Use `false` para pausar a verificação do Android. O padrão é `true`. |
+| `RECAPTCHA_ANDROID_SITE_KEY` | ID público da chave Android |
+| `RECAPTCHA_ANDROID_PROJECT_ID` | ID do projeto Google Cloud |
+| `RECAPTCHA_ANDROID_API_KEY` | Chave de servidor restrita à API reCAPTCHA Enterprise |
+| `RECAPTCHA_ANDROID_PACKAGE` | Pacote esperado na avaliação. Padrão `br.app.mypersonal` |
+
+Com a proteção ativa, `GET /auth/android/recaptcha` disponibiliza apenas a chave pública. Login,
+definição de senha por link e troca de senha validam uma avaliação do Google com
+o token, a ação, o pacote esperado e a pontuação mínima de 0,5.
+[Criação de avaliações móveis](https://docs.cloud.google.com/recaptcha/docs/create-assessment-mobile)
+
+Para testar sem a chave Android, defina `RECAPTCHA_ANDROID_ENABLED=false` no ambiente
+da API e reinicie o serviço. Use o APK a partir da versão 0.2.1. Nesse modo o app
+consulta a configuração antes de iniciar o login, definir a senha por link ou alterar
+a senha. A API continua validando as credenciais e limitando tentativas por IP e conta.
+O reCAPTCHA web usa sua própria configuração. Para reativar a verificação Android,
+configure as chaves e remova a variável ou defina `RECAPTCHA_ANDROID_ENABLED=true`.
+[Limites de tentativas e CAPTCHA no guia da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#protect-against-automated-attacks)
+
+A sessão Android usa um token de acesso em memória e uma credencial de renovação
+enviada no corpo de `POST /auth/android/refresh` e `POST /auth/android/logout`.
+A renovação só aceita credenciais emitidas para o Android e expira em até sete
+dias. O logout revoga a sessão e a troca de senha invalida sessões anteriores.
+As telas autenticadas usam as rotas compartilhadas de perfil, progresso do
+treino, anamnese, medidas e relatórios.
+
 ## Checkout e ativação de personals
 
 O personal pode criar a conta em `/cadastro`. O catálogo usa os planos do admin e libera automaticamente planos com preço zero. Um plano pago fica pendente até o recebimento do webhook da Asaas. Se o personal já tiver um plano ativo, a troca para outro plano pago só muda os limites depois da confirmação. O plano pago escolhido pelo admin para o primeiro acesso aparece na tela de ativação ao entrar. O checkout faz uma cobrança avulsa por Pix ou cartão.

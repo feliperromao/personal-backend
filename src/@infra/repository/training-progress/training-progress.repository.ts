@@ -141,38 +141,38 @@ export default class TrainingProgressRepository {
   }
 
   async recordCompletedSeries(id: string, executor_id: string, completedSeries: CompletedSeries): Promise<TrainingProgress> {
-    const progress = await this.findActiveByIdForExecutor(id, executor_id);
-    if (!progress) return null;
-
-    const history = progress.completed_series || [];
-    const existingIndex = history.findIndex(item =>
-      item.exercise_id === completedSeries.exercise_id && item.series === completedSeries.series
-    );
-
-    if (existingIndex >= 0) history[existingIndex] = completedSeries;
-    else history.push(completedSeries);
-
-    progress.completed_series = history;
-    await progress.save();
-    return progress;
+    return this.recordCompletedSeriesBatch(id, executor_id, [completedSeries]);
   }
 
   async recordCompletedSeriesBatch(id: string, executor_id: string, items: CompletedSeries[]): Promise<TrainingProgress> {
-    const progress = await this.findActiveByIdForExecutor(id, executor_id);
-    if (!progress) return null;
-
-    const history = progress.completed_series || [];
-    items.forEach((completedSeries) => {
-      const existingIndex = history.findIndex(item =>
-        item.exercise_id === completedSeries.exercise_id && item.series === completedSeries.series
-      );
-      if (existingIndex >= 0) history[existingIndex] = completedSeries;
-      else history.push(completedSeries);
-    });
-
-    progress.completed_series = history;
-    await progress.save();
-    return progress;
+    if (!mongoose.Types.ObjectId.isValid(id) || !items.length) return null;
+    // Merge into the current document so concurrent series and finishing cannot overwrite each other.
+    const replacements = items.map(item => ({
+      case: { $and: [
+        { $eq: ['$$saved.exercise_id', { $literal: item.exercise_id }] },
+        { $eq: ['$$saved.series', item.series] },
+      ] },
+      then: { $literal: item },
+    }));
+    const updatedHistory = { $map: {
+      input: '$$history', as: 'saved',
+      in: { $switch: { branches: replacements, default: '$$saved' } },
+    } };
+    const savedKeys = { $map: {
+      input: '$$history', as: 'saved', in: ['$$saved.exercise_id', '$$saved.series'],
+    } };
+    const newRecords = { $filter: {
+      input: { $literal: items }, as: 'incoming',
+      cond: { $not: [{ $in: [['$$incoming.exercise_id', '$$incoming.series'], savedKeys] }] },
+    } };
+    return this.model.findOneAndUpdate({
+      _id: new mongoose.Types.ObjectId(id), ...this.activeExecutions(executor_id),
+    }, [{ $set: { completed_series: {
+      $let: {
+        vars: { history: { $ifNull: ['$completed_series', []] } },
+        in: { $concatArrays: [updatedHistory, newRecords] },
+      },
+    } } }], { returnDocument: 'after', updatePipeline: true }).exec();
   }
 
   async cancelTraining(id: string, executor_id: string): Promise<boolean> {

@@ -232,9 +232,10 @@ export class UserRepository {
     return result.matchedCount === 1;
   }
 
-  async redeemAccessLink(hash: string, encryptedPassword: string): Promise<boolean> {
+  async redeemAccessLink(hash: string, encryptedPassword: string, accountType?: USER_TYPE): Promise<boolean> {
     const result = await this.model.updateOne({
       access_link_hash: hash, access_link_expires_at: { $gt: new Date() }, blocked: false,
+      ...(accountType && { type: accountType }),
     }, this.newPassword(encryptedPassword)).exec();
     return result.matchedCount === 1;
   }

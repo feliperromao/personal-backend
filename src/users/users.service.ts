@@ -266,9 +266,9 @@ export class UsersService {
     return { url: url.href, expires_at: expiresAt };
   }
 
-  async redeemAccessLink(token: string, password: string): Promise<boolean> {
+  async redeemAccessLink(token: string, password: string, accountType?: USER_TYPE): Promise<boolean> {
     const hash = createHash('sha256').update(token).digest('hex');
-    return this.repository.redeemAccessLink(hash, await this.encrypt.encrypt(password));
+    return this.repository.redeemAccessLink(hash, await this.encrypt.encrypt(password), accountType);
   }
 
   private async createUser(data, passwordChangePending: boolean): Promise<StudentResponseDto> {

@@ -83,6 +83,7 @@ export class TrainingProgressService {
       load,
       completed_at: new Date()
     });
+    if (!model) throw new NotFoundException('O treino não está mais em andamento.');
     return this.presentProgress(TrainingProgressFactory.create(model), executorId);
   }
 
@@ -126,6 +127,7 @@ export class TrainingProgressService {
         completed_at: completedAt,
       })),
     );
+    if (!model) throw new NotFoundException('O treino não está mais em andamento.');
     return this.presentProgress(TrainingProgressFactory.create(model), executorId);
   }
 

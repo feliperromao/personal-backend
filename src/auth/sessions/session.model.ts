@@ -11,6 +11,9 @@ export class Session {
   @Prop()
   user_version?: string;
 
+  @Prop({ type: Boolean })
+  android?: boolean;
+
   @Prop({ required: true, unique: true })
   refresh_hash: string;
 

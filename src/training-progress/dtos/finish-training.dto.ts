@@ -1,11 +1,11 @@
 import { FINISH_STATUS } from '@src/training-progress/enum/finish-status.enum';
-import { IsOptional, IsString } from 'class-validator';
+import { IsEnum, IsOptional, IsString } from 'class-validator';
 
 export class FinishTrainingDto {
   @IsString()
   id: string;
 
-  @IsString()
+  @IsEnum(FINISH_STATUS)
   status: FINISH_STATUS;
 
   @IsString()

@@ -9,6 +9,7 @@ import { StudentFactory } from '@src/users/user.factory';
 import { UserRepository } from '@src/@infra/repository/user/user.repository';
 import { RegisterPersonalDto } from './dtos/register-personal.dto';
 import { SessionsService } from './sessions/sessions.service';
+import { USER_TYPE } from '@src/users/enum/user.type';
 
 @Injectable()
 export class AuthService {
@@ -24,13 +25,13 @@ export class AuthService {
     this.dummyHash = this.encrypt.encrypt(randomBytes(32).toString('hex'));
   }
 
-  async login(email: string, password: string) {
+  async login(email: string, password: string, android = false) {
     const user = await this.userRepository.findByEmailWithPassword(email);
     const compared = await this.encrypt.compare(password, user?.password || await this.dummyHash);
-    if (!user?.password || user.blocked || !compared) {
+    if (!user?.password || user.blocked || !compared || (android && user.type !== USER_TYPE.STUDENT)) {
       throw new UnauthorizedException("invalid credentials");
     }
-    return this.createSession(StudentFactory.create(user), user.session_version);
+    return this.createSession(StudentFactory.create(user), user.session_version, android);
   }
 
   async registerPersonal(data: RegisterPersonalDto) {
@@ -43,8 +44,8 @@ export class AuthService {
     return this.createSession(user);
   }
 
-  private async createSession(user: UserResponseDto, version?: string) {
-    const session = await this.sessions.start(user.id, version);
+  private async createSession(user: UserResponseDto, version?: string, android = false) {
+    const session = await this.sessions.start(user.id, version, android);
     return {
       ...this.sessionResponse(user, session.id, version), refresh: session.refresh, expiresAt: session.expiresAt,
     };
@@ -57,16 +58,17 @@ export class AuthService {
     };
   }
 
-  async refresh(refresh: string | undefined) {
-    const session = await this.sessions.findByRefresh(refresh);
+  async refresh(refresh: string | undefined, android = false) {
+    const session = await this.sessions.findByRefresh(refresh, android);
     const account = session && await this.usersService.findSessionUser(session.user_id);
-    if (!account || account.blocked || account.session_version !== session.user_version) throw new UnauthorizedException();
+    if (!account || account.blocked || account.session_version !== session.user_version ||
+      (android && account.type !== USER_TYPE.STUDENT)) throw new UnauthorizedException();
     const { session_version, ...user } = account;
     return this.sessionResponse(user, session._id, session_version);
   }
 
-  async logout(refresh?: string, bearer?: string): Promise<void> {
-    const session = await this.sessions.findByRefresh(refresh);
+  async logout(refresh?: string, bearer?: string, android = false): Promise<void> {
+    const session = await this.sessions.findByRefresh(refresh, android);
     if (session) await this.sessions.end(session._id);
     const [scheme, token] = bearer?.split(' ') ?? [];
     if (scheme !== 'Bearer' || !token) return;
@@ -113,10 +115,10 @@ export class AuthService {
     return { message: 'Senha redefinida com sucesso.' };
   }
 
-  async redeemAccessLink(token: string, password: string, confirmation: string) {
+  async redeemAccessLink(token: string, password: string, confirmation: string, accountType?: USER_TYPE) {
     if (Buffer.byteLength(password, 'utf8') > 72) throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
     if (password !== confirmation) throw new BadRequestException('As senhas não coincidem.');
-    if (!await this.usersService.redeemAccessLink(token, password)) {
+    if (!await this.usersService.redeemAccessLink(token, password, accountType)) {
       throw new BadRequestException('Este link expirou ou já foi utilizado. Solicite um novo link.');
     }
     return { message: 'Senha definida com sucesso.' };

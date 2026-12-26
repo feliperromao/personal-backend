@@ -8,12 +8,13 @@ import { Session } from './session.model';
 export class SessionsService {
   constructor(@InjectModel(Session.name) private readonly sessions: Model<Session>) {}
 
-  async start(userId: string, userVersion?: string) {
+  async start(userId: string, userVersion?: string, android = false) {
     const id = randomUUID();
     const refresh = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60_000);
     await this.sessions.create({
       _id: id, user_id: userId, user_version: userVersion, refresh_hash: this.hash(refresh), expires_at: expiresAt,
+      ...(android && { android: true }),
     });
     return { id, refresh, expiresAt };
   }
@@ -22,9 +23,12 @@ export class SessionsService {
     return Boolean(await this.sessions.exists({ _id: id, user_id: userId, expires_at: { $gt: new Date() } }));
   }
 
-  async findByRefresh(refresh?: string) {
+  async findByRefresh(refresh?: string, android = false) {
     if (!/^[A-Za-z0-9_-]{43}$/.test(refresh ?? '')) return null;
-    return this.sessions.findOne({ refresh_hash: this.hash(refresh), expires_at: { $gt: new Date() } }).lean().exec();
+    return this.sessions.findOne({
+      refresh_hash: this.hash(refresh), expires_at: { $gt: new Date() },
+      android: android ? true : { $ne: true },
+    }).lean().exec();
   }
 
   async end(id: string): Promise<void> {

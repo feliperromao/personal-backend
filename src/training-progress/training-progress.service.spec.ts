@@ -322,16 +322,23 @@ describe('TrainingProgressService', () => {
     expect(secondRecord.completed_series).toHaveLength(2);
     expect(secondRecord.completed_series[1]).toMatchObject({ series: 2, load: 87.5 });
 
+    await Promise.all([
+      service.completeSeries(progress.id, "student-123", "exercise-1", 2, 87.5),
+      service.completeSeries(progress.id, "student-123", "exercise-1", 3, 90),
+      service.completeSeries(progress.id, "student-123", "exercise-1", 3, 90),
+    ]);
+
     const finished = await service.finishTraining(progress.id, FINISH_STATUS.INTENSA, "student-123");
     expect(finished.finished_at).toBeDefined();
     expect(finished.completed_series).toEqual(expect.arrayContaining([
       expect.objectContaining({ exercise_id: "exercise-1", series: 1, load: 85 }),
-      expect.objectContaining({ exercise_id: "exercise-1", series: 2, load: 87.5 })
+      expect.objectContaining({ exercise_id: "exercise-1", series: 2, load: 87.5 }),
+      expect.objectContaining({ exercise_id: "exercise-1", series: 3, load: 90 })
     ]));
     expect(finished.exercises[0]).not.toHaveProperty("load");
 
     const persistedExecution = await repository.findById(progress.id);
-    expect(persistedExecution.completed_series.map(item => item.load)).toEqual([85, 87.5]);
+    expect(persistedExecution.completed_series.map(item => item.load)).toEqual([85, 87.5, 90]);
     expect(persistedExecution.finished_at).toBeDefined();
   });
 
