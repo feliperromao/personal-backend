@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 
-type AndroidCaptchaAction = 'login' | 'change_password';
+type AndroidCaptchaAction = 'login' | 'change_password' | 'register_personal';
 
 interface AndroidAssessment {
   tokenProperties?: { valid?: boolean; action?: string; androidPackageName?: string };

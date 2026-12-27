@@ -87,7 +87,7 @@ Por exemplo, o frontend em `https://www.mypersonal.app.br` pode acessar uma API 
 subdomínio `https://api.mypersonal.app.br`. A origem também é validada na renovação
 e no logout para proteger as operações autenticadas pelo cookie.
 
-## Autenticação do aluno no Android
+## Autenticação no Android
 
 Crie uma chave Android no reCAPTCHA Enterprise para o pacote `br.app.mypersonal`.
 Use uma chave própria de homologação com suporte a instalações fora da Play Store
@@ -106,7 +106,7 @@ Configure as variáveis na API NestJS e publique a versão que contém as rotas
 | `RECAPTCHA_ANDROID_PACKAGE` | Pacote esperado na avaliação. Padrão `br.app.mypersonal` |
 
 Com a proteção ativa, `GET /auth/android/recaptcha` disponibiliza apenas a chave pública. Login,
-definição de senha por link e troca de senha validam uma avaliação do Google com
+cadastro do personal, definição de senha por link e troca de senha validam uma avaliação do Google com
 o token, a ação, o pacote esperado e a pontuação mínima de 0,5.
 [Criação de avaliações móveis](https://docs.cloud.google.com/recaptcha/docs/create-assessment-mobile)
 
@@ -120,6 +120,8 @@ configure as chaves e remova a variável ou defina `RECAPTCHA_ANDROID_ENABLED=tr
 
 A sessão Android usa um token de acesso em memória e uma credencial de renovação
 enviada no corpo de `POST /auth/android/refresh` e `POST /auth/android/logout`.
+A entrada e a renovação no Android aceitam contas de aluno e personal.
+O cadastro nativo usa `POST /auth/android/register-personal` e emite uma sessão Android para a conta criada.
 A renovação só aceita credenciais emitidas para o Android e expira em até sete
 dias. O logout revoga a sessão e a troca de senha invalida sessões anteriores.
 As telas autenticadas usam as rotas compartilhadas de perfil, progresso do

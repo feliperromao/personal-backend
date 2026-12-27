@@ -43,7 +43,10 @@ describe('AuthService', () => {
       ],
       providers: [
         AuthService,
-        { provide: SessionsService, useValue: { start: async () => ({ id: 'test-session' }) } },
+        {
+          provide: SessionsService,
+          useValue: { start: async () => ({ id: 'test-session' }), findByRefresh: jest.fn() },
+        },
         UsersService,
         UserRepository,
         {
@@ -153,6 +156,32 @@ describe('AuthService', () => {
 
     await expect(service.login('existing.student@mail.com', 'existing-password'))
       .resolves.toMatchObject({ user: { password_change_pending: false } });
+  });
+
+  it.each(['PERSONAL', 'STUDENT', 'ADMIN'] as const)('aplica as permissões do Android no login e na renovação de %s', async (type) => {
+    const email = `android-${type.toLowerCase()}@example.test`;
+    const { insertedId } = await model.collection.insertOne({
+      name: 'Conta Android',
+      email,
+      password: await new Bcrypt().encrypt('android-password'),
+      type,
+      blocked: false,
+    });
+    jest.mocked(module.get(SessionsService).findByRefresh).mockResolvedValue({
+      _id: 'test-session',
+      user_id: insertedId.toString(),
+    } as Awaited<ReturnType<SessionsService['findByRefresh']>>);
+
+    const login = service.login(email, 'android-password', true);
+    const refresh = service.refresh('test-refresh', true);
+    if (type === 'ADMIN') {
+      await Promise.all([expect(login).rejects.toThrow(UnauthorizedException), expect(refresh).rejects.toThrow(UnauthorizedException)]);
+    } else {
+      await Promise.all([
+        expect(login).resolves.toMatchObject({ user: { type } }),
+        expect(refresh).resolves.toMatchObject({ user: { type } }),
+      ]);
+    }
   });
 
   it('rejeita senhas curtas', async () => {

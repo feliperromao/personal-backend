@@ -2,6 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, Req, UseGuar
 import type { Request } from 'express';
 import { IsString, Matches } from 'class-validator';
 import { AuthGuard } from '@src/guards/auth.guard';
+import { AllowPendingPayment } from '@src/guards/allow-pending-payment.decorator';
 import { AllowPendingPassword } from '@src/guards/allow-pending-password.decorator';
 import { Roles } from '@src/guards/roles.decorator';
 import { RolesGuard } from '@src/guards/roles.guard';
@@ -9,7 +10,7 @@ import { USER_TYPE } from '@src/users/enum/user.type';
 import { AndroidRecaptchaService } from './android-recaptcha.service';
 import { AuthRateLimitService } from './auth-rate-limit.service';
 import { AuthService } from './auth.service';
-import { AndroidChangePasswordDto, AndroidLoginDto, AndroidRedeemAccessLinkDto } from './dtos/android-auth.dto';
+import { AndroidChangePasswordDto, AndroidLoginDto, AndroidRedeemAccessLinkDto, AndroidRegisterPersonalDto } from './dtos/android-auth.dto';
 
 class AndroidRefreshDto {
   @IsString()
@@ -42,6 +43,16 @@ export class AndroidAuthController {
     return { access_token, user, refresh_token: refresh };
   }
 
+  @Post('register-personal')
+  @Header('Cache-Control', 'no-store')
+  async registerPersonal(@Req() req: Request, @Body() body: AndroidRegisterPersonalDto) {
+    const { recaptcha_token, ...account } = body;
+    await this.rateLimit.enforce('register', this.clientIp(req), account.email);
+    await this.captcha.verify(recaptcha_token, 'register_personal');
+    const { access_token, user, refresh } = await this.auth.registerPersonal(account, true);
+    return { access_token, user, refresh_token: refresh };
+  }
+
   @Post('refresh')
   @Header('Cache-Control', 'no-store')
   @HttpCode(HttpStatus.OK)
@@ -60,7 +71,8 @@ export class AndroidAuthController {
   @Header('Cache-Control', 'no-store')
   @HttpCode(HttpStatus.OK)
   @UseGuards(AuthGuard, RolesGuard)
-  @Roles(USER_TYPE.STUDENT)
+  @Roles(USER_TYPE.STUDENT, USER_TYPE.PERSONAL)
+  @AllowPendingPayment()
   @AllowPendingPassword()
   async changePassword(@Req() req: Request, @Body() body: AndroidChangePasswordDto) {
     const id: string = req['user'].id;

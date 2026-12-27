@@ -14,6 +14,7 @@ describe('autenticação do aluno no Android', () => {
   const student = { id: 'student-id', type: 'STUDENT' };
   const auth = {
     login: jest.fn().mockResolvedValue({ access_token: 'access', refresh, user: student }),
+    registerPersonal: jest.fn(),
     refresh: jest.fn().mockResolvedValue({ access_token: 'access', user: student }),
     logout: jest.fn(),
     redeemAccessLink: jest.fn(),
@@ -109,6 +110,25 @@ describe('autenticação do aluno no Android', () => {
       .send({ email: credentials.email, password: credentials.password }).expect(403);
     expect(fetch).not.toHaveBeenCalled();
     expect(auth.login).not.toHaveBeenCalled();
+  });
+
+  it('valida o cadastro do personal e emite uma sessão Android', async () => {
+    const account = {
+      name: 'Personal de Teste',
+      email: 'personal@example.com',
+      password: 'nova-senha',
+      phone: '85999999999',
+      subscription_id: '507f1f77bcf86cd799439011',
+    };
+    const user = { id: 'personal-id', type: 'PERSONAL' };
+    auth.registerPersonal.mockResolvedValueOnce({ access_token: 'access', refresh, user });
+    jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(assessment({ action: 'register_personal' }));
+    const response = await request(app.getHttpServer()).post('/auth/android/register-personal')
+      .send({ ...account, recaptcha_token: 'registration-proof' })
+      .expect('Cache-Control', 'no-store').expect(201, { access_token: 'access', refresh_token: refresh, user });
+    expect(response.headers['set-cookie']).toBeUndefined();
+    expect(limit.enforce).toHaveBeenCalledWith('register', expect.any(String), account.email);
+    expect(auth.registerPersonal).toHaveBeenCalledWith(account, true);
   });
 
   it('aceita os fluxos Android sem consultar o Google quando a configuração os libera', async () => {

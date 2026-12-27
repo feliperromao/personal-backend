@@ -11,6 +11,8 @@ import { RegisterPersonalDto } from './dtos/register-personal.dto';
 import { SessionsService } from './sessions/sessions.service';
 import { USER_TYPE } from '@src/users/enum/user.type';
 
+const androidRoles = new Set<string>([USER_TYPE.STUDENT, USER_TYPE.PERSONAL]);
+
 @Injectable()
 export class AuthService {
   private encrypt: EncryptPassword;
@@ -28,20 +30,20 @@ export class AuthService {
   async login(email: string, password: string, android = false) {
     const user = await this.userRepository.findByEmailWithPassword(email);
     const compared = await this.encrypt.compare(password, user?.password || await this.dummyHash);
-    if (!user?.password || user.blocked || !compared || (android && user.type !== USER_TYPE.STUDENT)) {
+    if (!user?.password || user.blocked || !compared || (android && !androidRoles.has(user.type))) {
       throw new UnauthorizedException("invalid credentials");
     }
     return this.createSession(StudentFactory.create(user), user.session_version, android);
   }
 
-  async registerPersonal(data: RegisterPersonalDto) {
+  async registerPersonal(data: RegisterPersonalDto, android = false) {
     if (Buffer.byteLength(data.password, 'utf8') > 72) {
       throw new BadRequestException('A senha deve ter no máximo 72 bytes.');
     }
     const name = data.name.trim();
     if (name.length < 5) throw new BadRequestException('Informe seu nome completo.');
     const user = await this.usersService.createPersonal({ ...data, name }, false);
-    return this.createSession(user);
+    return this.createSession(user, undefined, android);
   }
 
   private async createSession(user: UserResponseDto, version?: string, android = false) {
@@ -62,7 +64,7 @@ export class AuthService {
     const session = await this.sessions.findByRefresh(refresh, android);
     const account = session && await this.usersService.findSessionUser(session.user_id);
     if (!account || account.blocked || account.session_version !== session.user_version ||
-      (android && account.type !== USER_TYPE.STUDENT)) throw new UnauthorizedException();
+      (android && !androidRoles.has(account.type))) throw new UnauthorizedException();
     const { session_version, ...user } = account;
     return this.sessionResponse(user, session._id, session_version);
   }
