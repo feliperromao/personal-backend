@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
-import { User } from '../../models/user/mongoose/user.model';
+import { User, userEmailCollation } from '../../models/user/mongoose/user.model';
 import { StudentDto } from '../../../users/dtos/student.dto';
 import { USER_TYPE } from '@src/users/enum/user.type';
 import { StudentAnamnesis } from '@src/students/student-anamnesis';
@@ -30,16 +30,26 @@ export class UserRepository {
     const userCreated = new this.model({
       _id: new mongoose.Types.ObjectId(),
       ...dto,
+      email: dto.email.toLowerCase(),
     });
     return userCreated.save();
   }
 
-  async findByEmail(email: string): Promise<User> {
-    return this.model.findOne({ email }).exec();
+  findByEmail(email: string, excludingId?: string): Promise<User | null> {
+    return this.model.findOne({
+      email,
+      ...(mongoose.Types.ObjectId.isValid(excludingId) && { _id: { $ne: new mongoose.Types.ObjectId(excludingId) } }),
+    }).collation(userEmailCollation).exec();
   }
 
-  findByEmailWithPassword(email: string): Promise<User | null> {
-    return this.model.findOne({ email }).select('+password').exec();
+  async findByEmailWithPassword(email: string): Promise<User | null> {
+    const exactMatch = await this.model.findOne({ email }).select('+password').exec();
+    if (exactMatch) return exactMatch;
+
+    const matches = await this.model.find({ email }).collation(userEmailCollation)
+      .select('+password').limit(2).exec();
+    // Older accounts can share an address that differs only in capitalization.
+    return matches.length === 1 ? matches[0] : null;
   }
 
   async findPasswordForChange(id: string): Promise<Pick<User, 'password' | 'password_change_pending'> | null> {
@@ -117,7 +127,7 @@ export class UserRepository {
     if (!mongoose.Types.ObjectId.isValid(id)) return null;
     return this.model.findOneAndUpdate({
       _id: new mongoose.Types.ObjectId(id), type: USER_TYPE.STUDENT, personal_id: personalId, ...activeProfile,
-    }, data, { returnDocument: 'after' }).exec();
+    }, { ...data, ...(data.email && { email: data.email.toLowerCase() }) }, { returnDocument: 'after' }).exec();
   }
 
   findStudentAnamnesis(id: string, access: StudentAnamnesisAccess) {
@@ -202,7 +212,8 @@ export class UserRepository {
   }
 
   updatePersonalIfUnchanged(personal: User, update: UserUpdate): Promise<User | null> {
-    return this.model.findOneAndUpdate(this.personalBillingFilter(personal), { $set: update }, { returnDocument: 'after' }).exec();
+    const changes = { ...update, ...(update.email && { email: update.email.toLowerCase() }) };
+    return this.model.findOneAndUpdate(this.personalBillingFilter(personal), { $set: changes }, { returnDocument: 'after' }).exec();
   }
 
   async deletePersonalIfUnchanged(personal: User): Promise<boolean> {

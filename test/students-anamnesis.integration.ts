@@ -94,7 +94,7 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   const otherTrainer = await token(otherPersonalId);
   const profile = {
     name: 'Ana Aluna',
-    email: 'ana@example.test',
+    email: 'Ana@Example.TEST',
     phone: '85999999999',
     birthdate: '2000-01-15',
     weight: 62,
@@ -120,16 +120,22 @@ test('persiste a ficha no cadastro e aplica a autorização a cada leitura', asy
   assert.equal(created.body.data.show_anamnesis, false);
   assert.equal(created.body.data.anamnesis, undefined);
   assert.equal(Object.hasOwn(created.body.data, 'password'), false);
+  assert.equal(created.body.data.email, 'ana@example.test');
 
   const id = created.body.data.id;
   assert.ok(Types.ObjectId.isValid(id));
   assert.equal(created.body.data.personal_id, personalId.toString());
   const stored = await users.findById(new Types.ObjectId(id)).select('+anamnesis').lean();
   assert.ok(stored, 'O aluno cadastrado deve existir na coleção.');
+  assert.equal(stored.email, 'ana@example.test');
   assert.equal(stored?.personal_id, personalId.toString());
   assert.equal(stored?.type, USER_TYPE.STUDENT);
   assert.equal(stored?.anamnesis?.goals, answers.goals);
   assert.equal(Object.hasOwn(stored, 'password'), false);
+
+  const { body: students } = await api.get('/students').auth(trainer, auth).expect(200);
+  assert.equal(students.data.find((student: { id: string }) => student.id === id)?.email, 'ana@example.test');
+
   let student: string;
   const studentUrl = `/students/${id}`;
   const sheetUrl = `${studentUrl}/anamnesis`;

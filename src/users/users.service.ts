@@ -291,8 +291,7 @@ export class UsersService {
   }
 
   private async checkEmailInUse(email: string, userId?: string): Promise<void> {
-    const existing = await this.findByEmail(email);
-    if (existing && existing.id !== userId) {
+    if (await this.repository.findByEmail(email, userId)) {
       throw new BadRequestException('Este e-mail já está em uso.');
     }
   }

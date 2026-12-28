@@ -126,7 +126,10 @@ export class User extends Document {
   measurements?: StudentMeasurement[];
 }
 
+export const userEmailCollation = { locale: 'en', strength: 2 };
+
 export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.index({ email: 1 }, { name: 'email_case_insensitive', collation: userEmailCollation });
 UserSchema.index({ access_link_hash: 1 }, { unique: true, sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.providerId': 1 }, { sparse: true });
 UserSchema.index({ 'payment_checkout.provider': 1, 'payment_checkout.reference': 1 }, { sparse: true });

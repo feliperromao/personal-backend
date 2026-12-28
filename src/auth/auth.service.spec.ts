@@ -105,8 +105,8 @@ describe('AuthService', () => {
       monthly_value_brl: 85
     });
 
-    const validated = await service.login("student_1@mail.com", "XXXXXXXXX")
-    expect(validated.user).toMatchObject({ password_change_pending: true });
+    const validated = await service.login("Student_1@mail.com", "XXXXXXXXX")
+    expect(validated.user).toMatchObject({ email: 'student_1@mail.com', password_change_pending: true });
     expect(validated.user).not.toHaveProperty('password');
   })
 
@@ -148,7 +148,7 @@ describe('AuthService', () => {
   it('não ativa o aviso para contas anteriores à flag', async () => {
     await model.collection.insertOne({
       name: 'Aluno existente',
-      email: 'existing.student@mail.com',
+      email: 'Existing.Student@mail.com',
       password: await new Bcrypt().encrypt('existing-password'),
       type: 'STUDENT',
       blocked: false,

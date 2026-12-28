@@ -82,11 +82,15 @@ describe('UsersService', () => {
     expect(users.length).toBe(2);
   });
 
-  it.skip("should throws if user already exists", async () => {
-    await service.createPersonal({...personlData(), name: "Personal 1"});
-    expect(async () => {
-      await service.createPersonal({...personlData(), name: "Personal 2"});
-    }).rejects.toThrow("user already exists")
+  it('saves student emails in lowercase and reserves legacy emails regardless of capitalization', async () => {
+    const student = await service.createStudent({ ...studentData(), email: 'Legacy.Student@Example.com' });
+    expect(student.email).toBe('legacy.student@example.com');
+    await model.collection.updateOne({ email: student.email }, { $set: { email: 'Legacy.Student@Example.com' } });
+
+    await expect(service.createPersonal({ ...personlData(), email: 'legacy.student@example.com' }))
+      .rejects.toThrow('Este e-mail já está em uso.');
+    await expect(service.updateStudents({ id: student.id, personal_id: student.personal_id, email: 'Legacy.Student@Example.com' }))
+      .resolves.toMatchObject({ email: 'legacy.student@example.com' });
   });
 
   it("should get all users by personal", async () => {

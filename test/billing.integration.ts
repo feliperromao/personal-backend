@@ -202,7 +202,7 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
       );
       const email = 'free@example.com';
       const responses = await Promise.all([
-        register(email, free),
+        register('Free@Example.com', free),
         register(email, free),
       ]);
       assert.deepEqual(
@@ -210,6 +210,8 @@ test('cadastro, checkout Asaas e ativação do personal', async (t) => {
         [201, 400],
       );
       const active = responses.find((response) => response.status === 201).body;
+      assert.equal(responses.find((response) => response.status === 400).body.message, 'Este e-mail já está em uso.');
+      assert.equal(active.user.email, email);
       assert.equal(active.user.subscription_id, free);
       assert.equal(active.user.password_change_pending, false);
       assert.equal(active.user.password, undefined);
